@@ -171,10 +171,11 @@ complete = len(next_round) == 0
 ### 6.2 判分
 
 ```python
+import re
 import unicodedata
 
 def normalize_answer(value: str) -> str:
-    return unicodedata.normalize("NFC", value).strip().casefold()
+    return re.sub(r"\s*,\s*", ",", unicodedata.normalize("NFC", value).strip().casefold())
 
 independent_correct = (
     normalize_answer(answer) == normalize_answer(expected)
@@ -182,8 +183,8 @@ independent_correct = (
 )
 ```
 
-- 忽略首尾空白和英文大小写。
-- 不容忍少字母、多字母、内部空格、连字符或撇号差异。
+- 忽略首尾空白、英文大小写和英文逗号两侧的空白。
+- 不容忍少字母、多字母、其他内部空格或标点差异，中文逗号不等于英文逗号。
 - 英美拼写变体第一版不自动扩展；需要时后续增加显式可接受答案字段。
 - 空输入提交提示输入内容；点击“不会”明确记录失败。
 - 正确答案来自数据库，不信任客户端提交的正确性或提示状态。

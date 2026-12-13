@@ -1,5 +1,6 @@
 # 本地环境与运行数据
 .venv/
+.venv.*/
 .run/
 .env
 .env.*

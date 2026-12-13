@@ -56,6 +56,29 @@ class CoreChecks(unittest.TestCase):
         self.assertEqual(self.post('/api/admin/users', {'username': 'x', 'password': 'password123'}).status_code, 403)
         self.assertEqual(self.client.post('/api/reviews/study').status_code, 403)
 
+    def test_answer_ignores_only_whitespace_around_ascii_commas(self):
+        for answer, correct in [
+            ('  READY,steady  , go  ', True),
+            ('ready,steady,go', True),
+            ('ready, stea dy, go', False),
+            ('ready steady, go', False),
+            ('ready，steady, go', False),
+            ('ready, steady, goo', False),
+        ]:
+            with self.subTest(answer=answer):
+                deck = self.post('/api/decks/import', {'items': [
+                    {'word': 'ready , steady,go', 'meaning': '准备，稳住，开始'},
+                ]}).json()['id']
+                sid = self.post(f'/api/decks/{deck}/study').json()['id']
+                item = self.client.get(f'/api/study/{sid}/next').json()['item']
+                path = f'/api/study/{sid}/items/{item["id"]}/answer'
+                result = self.post(path, {'answer': answer}).json()
+                self.assertIs(result['correct'], correct)
+                if not correct:
+                    result = self.post(path, {'answer': 'ready, steady , go', 'practice': True}).json()
+                    self.assertTrue(result['spelling_correct'])
+                    self.assertFalse(result['correct'])
+
     def test_return_finishes_answered_round_and_keeps_records(self):
         deck = self.make_deck()
         sid = self.post(f'/api/decks/{deck}/study').json()['id']

@@ -1,4 +1,5 @@
 import random
+import re
 import unicodedata
 
 from .fsrs_schedule import review
@@ -8,6 +9,10 @@ INTERVALS = (600, 86400, 3 * 86400, 7 * 86400, 14 * 86400, 30 * 86400)
 
 def normalize(value):
     return unicodedata.normalize('NFC', value).strip().casefold()
+
+
+def normalize_answer(value: str) -> str:
+    return re.sub(r'\s*,\s*', ',', normalize(value))
 
 
 def add_round(db, session_id, round_number, word_ids):
@@ -51,7 +56,7 @@ def record_memory(db, word_id: int, correct: bool, now: float, effort: str = 'no
 
 def submit(db, session, item, answer, skip, now, practice=False, effort='normal'):
     previous = db.execute('SELECT * FROM attempts WHERE item_id=?', (item['id'],)).fetchone()
-    matched = not skip and normalize(answer) == normalize(item['word'])
+    matched = not skip and normalize_answer(answer) == normalize_answer(item['word'])
     if previous:
         if practice and item['practice_pending']:
             db.execute('UPDATE words SET last_seen_at=? WHERE id=?', (now, item['word_id']))

@@ -7,6 +7,7 @@ RUN="$ROOT/.run"
 PID_FILE="$RUN/server.pid"
 LOG="$RUN/server.log"
 PY="$ROOT/.venv/bin/python"
+if [[ -z "${PYTHON:-}" && -x "$PY" ]]; then PYTHON="$PY"; fi
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-18765}"
 ACTION="${1:-help}"
@@ -25,7 +26,7 @@ help() {
   status   查看进程状态（不进入分页器）
   admin    交互重置管理员密码；没有管理员时输入用户名创建（无需重启服务）
   环境检查在 start、restart 时自动执行；日志位于 .run/server.log。
-环境变量：PYTHON=python3 HOST=0.0.0.0 PORT=18765
+环境变量：PYTHON（默认优先使用 .venv，否则 python3） HOST=0.0.0.0 PORT=18765
 局域网：HOST=0.0.0.0 WORDS_HOSTS=localhost,127.0.0.1,主机IP ./sop.sh start
 TLS：WORDS_HTTPS=1 TLS_CERT=/证书路径 TLS_KEY=/私钥路径
 不会自动执行 .env 文件。数据库配置沿用 WORDS_DB。
@@ -84,11 +85,19 @@ stop_service() {
     fail "服务未在 10 秒内停止，未强制杀进程。请检查 PID $PID 和 $LOG"
 }
 
+as_builder() {
+    if [[ -n "${BUILD_USER:-}" ]]; then
+        sudo -H -u "$BUILD_USER" -- "$@"
+    else
+        "$@"
+    fi
+}
+
 lock_operation() {
-    mkdir -p "$RUN"
-    chmod 700 "$RUN"
-    mkdir "$RUN/lock" 2>/dev/null || fail '已有管理操作进行中；若上次被强制中断，确认无操作后删除 .run/lock'
-    trap 'rmdir "$RUN/lock"' EXIT
+    as_builder mkdir -p "$RUN"
+    as_builder chmod 700 "$RUN"
+    as_builder mkdir "$RUN/lock" 2>/dev/null || fail '已有管理操作进行中或无法写入 .run/lock；若上次被强制中断，确认无操作后删除 .run/lock'
+    trap 'as_builder rmdir "$RUN/lock"' EXIT
 }
 
 prepare_build() {
@@ -359,20 +368,37 @@ echo '管理：./sop.sh start|stop|status|restart；配置：/etc/remember-words
 echo "首次创建家长：$ROOT/.venv/bin/python -m backend.app.cli create-parent parent"
 }
 
+# Private build entry: parent holds the lock and supplies the validated URL base.
+if [[ "$ACTION" == _build ]]; then
+    export WORDS_BASE_PATH="$2"
+    prepare_build
+    exit
+fi
+
 # systemd owns the process; prepare assets before any start/restart.
+BUILD_USER=
 if [[ "${WORDS_SKIP_SYSTEMD:-0}" != 1 && "$ACTION" =~ ^(start|stop|status|restart)$ ]] && command -v systemctl >/dev/null; then
     load_state="$(systemctl show words.service -p LoadState --value 2>/dev/null || true)"
     if [[ -n "$load_state" && "$load_state" != not-found ]]; then
+        if [[ "$EUID" == 0 && -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]; then
+            BUILD_USER="$SUDO_USER"
+        fi
         if [[ "$ACTION" != status ]]; then lock_operation; fi
         if [[ "$ACTION" == start || "$ACTION" == restart ]]; then
             # Read effective unit settings, not caller environment or a hardcoded file.
+            base_python="${PYTHON:-python3}"
+            if [[ -n "$BUILD_USER" ]]; then base_python=python3; fi
             WORDS_BASE_PATH="$(
                 { systemctl show words.service -p Environment --value &&
                   systemctl show words.service -p EnvironmentFiles --value; } |
-                    "${PYTHON:-python3}" deploy/build_state.py base
+                    "$base_python" -I deploy/build_state.py base
             )"
             export WORDS_BASE_PATH
-            prepare_build
+            if [[ -n "$BUILD_USER" ]]; then
+                as_builder env PYTHON="${PYTHON:-python3}" bash "$ROOT/sop.sh" _build "$WORDS_BASE_PATH"
+            else
+                prepare_build
+            fi
         fi
         systemctl --no-pager "$ACTION" words.service
         exit

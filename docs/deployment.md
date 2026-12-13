@@ -96,7 +96,7 @@ sudo ./sop.sh stop
 journalctl -u words -n 100 --no-pager
 ```
 
-`sop.sh` 检测到已安装 `words.service` 时直接转交 `systemctl`，保留其退出码；未安装时保留原后台脚本行为。首次创建家长账户，项目根目录执行（密码交互输入）：
+`sop.sh` 检测到已安装 `words.service` 时转交 `systemctl`，保留其退出码；未安装时保留原后台脚本行为。通过 `sudo` 启动或重启时，以 root 读取服务配置、操作 systemd，以调用 `sudo` 的用户安装依赖和构建。未显式指定 `PYTHON` 时优先用项目 `.venv/bin/python`，没有虚拟环境才用 `python3`。首次创建家长账户，项目根目录执行（密码交互输入）：
 
 ```sh
 .venv/bin/python -m backend.app.cli create-parent parent

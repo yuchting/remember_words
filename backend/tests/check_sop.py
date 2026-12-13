@@ -14,13 +14,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class SopCheck(unittest.TestCase):
     def test_restart_build_cache(self) -> None:
-        for systemd in (False, True):
-            with self.subTest(systemd=systemd), tempfile.TemporaryDirectory(prefix='words-sop-') as folder:
+        for systemd, sudo in ((False, False), (True, False), (True, True)):
+            with self.subTest(systemd=systemd, sudo=sudo), tempfile.TemporaryDirectory(prefix='words-sop-') as folder:
                 root = Path(folder)
                 for name in ('deploy', 'backend/app', 'frontend/src', '.venv/bin', 'bin'):
                     (root / name).mkdir(parents=True)
                 shutil.copy(ROOT / 'deploy/build_state.py', root / 'deploy/build_state.py')
                 script = (ROOT / 'sop.sh').read_text()
+                if sudo:
+                    script = script.replace('"$EUID" == 0', '1 == 1')
                 # Only replace process/DB boundaries; build, dispatch and locks stay real.
                 script = script.replace('# systemd owns the process;', '''start_service() { echo start >> "$ROOT/events"; }
 stop_service() { echo stop >> "$ROOT/events"; }
@@ -33,6 +35,17 @@ stop_service() { echo stop >> "$ROOT/events"; }
                 env_file = root / 'service.env'
                 env_file.write_text('WORDS_BASE_PATH=/words\nSECRET=do-not-print\n')
                 executables = {
+                    'sudo': '''#!/bin/sh
+[ "$1 $2 $3 $4" = '-H -u builder --' ] || exit 1
+shift 4
+printf '%s\n' "$*" >> builder-events
+exec "$@"
+''',
+                    'python3': f'''#!/bin/sh
+# Simulate a system Python that can parse config but fails the runtime version check.
+[ "$1 $2 $3" = '-I deploy/build_state.py base' ] || exit 1
+exec "{sys.executable}" "$@"
+''',
                     'node': '#!/bin/sh\nexit 0\n',
                     'npm': '''#!/bin/sh
 if [ "$1" = --version ]; then echo mock; exit; fi
@@ -67,7 +80,7 @@ case "$*" in
  *"from backend.app.db"*) echo 1; exit 0 ;;
  *"-m pip"*) echo pip >> events; exit 0 ;;
 esac
-exec "{shutil.which('python3')}" "$@"
+exec "{sys.executable}" "$@"
 ''',
                 }
                 for name, text in executables.items():
@@ -76,8 +89,12 @@ exec "{shutil.which('python3')}" "$@"
                     path.chmod(0o755)
                 (root / '.venv/bin/python').symlink_to(root / 'bin/python-mock')
                 env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}",
-                           WORDS_SKIP_SYSTEMD='0' if systemd else '1', WORDS_BASE_PATH='/caller',
-                           WORDS_HOSTS='localhost', PYTHON=str(root / 'bin/python-mock'))
+                            WORDS_SKIP_SYSTEMD='0' if systemd else '1', WORDS_BASE_PATH='/caller',
+                            WORDS_HOSTS='localhost', PYTHON=str(root / 'bin/python-mock'))
+                env.pop('SUDO_USER', None)
+                if sudo:
+                    env['SUDO_USER'] = 'builder'
+                    env.pop('PYTHON')
 
                 def run(ok: bool = True) -> list[str]:
                     result = subprocess.run(['bash', 'sop.sh', 'restart'], cwd=root, env=env,
@@ -90,6 +107,11 @@ exec "{shutil.which('python3')}" "$@"
                 base = '/words' if systemd else '/caller'
                 events = run()
                 self.assertIn('build:' + base, events)
+                if sudo:
+                    builder_events = (root / 'builder-events').read_text().splitlines()
+                    self.assertIn(f'env PYTHON={root}/.venv/bin/python bash {root}/sop.sh _build /words', builder_events)
+                    self.assertIn(f'rmdir {root}/.run/lock', builder_events)
+                    self.assertFalse(any('systemctl' in event for event in builder_events))
                 self.assertEqual((root / 'frontend/dist/index.html').read_text(), base)
                 count = events.count('build:' + base)
                 self.assertEqual(run().count('build:' + base), count)
