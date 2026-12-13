@@ -23,6 +23,11 @@ try {
     if (path.endsWith('/study') && route.request().method() === 'POST') value = { id: 1 }
     if (path.endsWith('/next')) value = { complete: false, additional_due_count: 12, item: { id: 1, round_number: 1, answered: 0, total: 100, remaining: 100, meaning: '非常美好的；精彩的；令人赞叹的' } }
     if (path.endsWith('/reveal')) value = { word: 'wonderful', meaning: '非常美好的；精彩的；令人赞叹的', phonetic: '/ˈwʌndəfəl/', word_id: 1, example: 'We had a wonderful time learning English together.', example_translation: '我们一起学习英语，度过了美好的时光。' }
+    if (path.endsWith('/answer')) {
+      const { answer, skip } = route.request().postDataJSON()
+      const word = ['in of', 'infront of', 'frxnt'].includes(answer) ? 'in front of' : 'wonderful'
+      value = { word, correct: false, spelling_correct: !skip && answer === word, meaning: '非常美好的', word_id: 1 }
+    }
     await route.fulfill({ json: value })
   })
   async function check(name, width, height) {
@@ -75,11 +80,52 @@ try {
     await check('keyboard', width, height)
     await page.getByRole('button', { name: '揭示答案', exact: true }).click()
     await page.getByRole('button', { name: '朗读例句', exact: true }).waitFor()
-    await page.getByRole('heading', { name: 'wonderful', exact: true }).dblclick()
+    const speaker = page.getByRole('button', { name: '播放答案发音' })
+    const heading = page.getByRole('heading', { name: 'wonderful', exact: true })
+    assert.ok((await speaker.boundingBox()).x < (await heading.boundingBox()).x, 'speaker left of answer')
+    await heading.dblclick()
     assert.equal(await page.evaluate(() => getSelection().toString()), '')
     await check('answer', width, height)
     await page.getByRole('button', { name: '编辑例句与译文', exact: true }).click()
     assert.equal(await page.getByLabel('完整英文例句').evaluate(clipboardAllowed, 'copy'), true)
+    await answer.fill('wqnderfl')
+    await page.getByRole('button', { name: '提交答案', exact: true }).click()
+    const wrong = page.locator('.answer-wrong')
+    await wrong.waitFor()
+    assert.equal(await wrong.locator('s').textContent(), 'q')
+    assert.equal(await wrong.locator('s').evaluate(el => getComputedStyle(el).textDecorationLine), 'line-through')
+    assert.equal(await wrong.evaluate(el => getComputedStyle(el).color), 'rgb(180, 35, 24)')
+    assert.equal(await page.locator('.answer-missing u').textContent(), 'u')
+    assert.equal(await answer.count(), 0, 'diff replaces original input')
+    await check('spelling-diff', width, height)
+    if (width === 480) {
+      await page.getByRole('button', { name: /^继续/ }).click()
+      assert.equal(await answer.inputValue(), '')
+      await answer.fill('in of')
+      await page.getByRole('button', { name: '提交答案', exact: true }).click()
+      const missing = page.locator('.answer-missing')
+      await missing.waitFor()
+      const omittedWord = missing.locator('u')
+      assert.equal(await omittedWord.textContent(), 'front ')
+      assert.equal(await omittedWord.evaluate(el => getComputedStyle(el).textDecorationLine), 'underline')
+      assert.equal(await omittedWord.evaluate(el => getComputedStyle(el).color), 'rgb(180, 35, 24)')
+      assert.ok(!(await missing.textContent()).includes('∧'))
+      await page.getByRole('button', { name: /^继续/ }).click()
+      await answer.fill('infront of')
+      await page.getByRole('button', { name: '提交答案', exact: true }).click()
+      await missing.waitFor()
+      assert.equal(await missing.locator('u').textContent(), '∧')
+      await page.getByRole('button', { name: /^继续/ }).click()
+      await answer.fill('frxnt')
+      await page.getByRole('button', { name: '提交答案', exact: true }).click()
+      await wrong.waitFor()
+      assert.equal(await wrong.locator('s').textContent(), 'x')
+      assert.deepEqual(await missing.locator('u').allTextContents(), ['in ', ' of'])
+      await page.getByRole('button', { name: /^继续/ }).click()
+      await page.getByRole('button', { name: '不会，记一下', exact: true }).click()
+      await page.getByText('还没记牢，继续后重输同一个词。').waitFor()
+      assert.equal(await page.locator('.answer-diff').count(), 0)
+    }
   }
   console.log('Chromium responsive layout checks passed: 720x480, 1280x720, 480x720, 800x600 (mock API)')
 } finally {

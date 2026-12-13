@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch, onUnmounted } from 'vue'
-import { deckStatistics, errorMessage, parseImport, reviewComplete } from './utils'
+import { answerDiff, deckStatistics, errorMessage, parseImport, reviewComplete } from './utils'
 import StatisticsPanel from './StatisticsPanel.vue'
 
 type User = { id: number; username: string; role: string; is_active?: boolean | number }
@@ -29,7 +29,7 @@ type SpeechProvider = 'azure' | 'google' | 'off'
 type SpeechSettings = { primary: SpeechProvider; fallback: SpeechProvider; browser_fallback: boolean; azure: { region: string; voice: string; key_set: boolean }; google: { voice: string; key_set: boolean } }
 type SpeechCache = { files: number; bytes: number; max_bytes: number }
 const speechCache = ref<SpeechCache | null>(null)
-const cacheSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MiB`
+const cacheSize = (bytes: number) => `${(bytes / 1_000_000).toFixed(2)} MB`
 const speechSettings = ref<SpeechSettings | null>(null)
 const speechPublic = ref({ enabled: false, browser_fallback: false })
 const speechKeys = ref({ azure: '', google: '' })
@@ -88,6 +88,7 @@ const item = ref<Item | null>(null)
 const content = ref<Content | null>(null)
 const summary = ref<Summary | null>(null)
 const answer = ref('')
+const spellingDiff = ref<ReturnType<typeof answerDiff>>([])
 const answered = ref(false)
 let lastInputAt = 0
 let fluent = false
@@ -508,7 +509,7 @@ async function loadNext() {
   const data = await api<{ complete: boolean; item?: Item; summary?: Summary; additional_due_count?: number }>(`/study/${session.value}/next`)
   additionalDueCount.value = data.additional_due_count ?? 0
   item.value = data.item ?? null; summary.value = data.complete ? (data.summary ?? { attempts: 0, correct: 0 }) : null
-  content.value = null; answer.value = ''; answered.value = false; editingExample.value = false
+  content.value = null; answer.value = ''; spellingDiff.value = []; answered.value = false; editingExample.value = false
   if (data.complete) await refresh()
   await nextTick(); resetFluency()
 }
@@ -546,8 +547,10 @@ async function reveal() {
 async function submit(skip = false) {
   if (answered.value || !item.value || (!skip && !answer.value.trim())) return
   const fast = fluent && inputCount > 0 && performance.now() - lastInputAt < 1000 && !skip && !content.value
+  const submitted = answer.value
   await run(async () => {
-    const result = await api<Content & { round_finished?: boolean; round_number?: number }>(`/study/${session.value}/items/${item.value?.id}/answer`, 'POST', { answer: answer.value.trim(), skip, practice: !!item.value?.practice_pending, effort: effortHard.value || (inputSignalValid && corrections >= 3) ? 'hard' : 'normal' })
+    const result = await api<Content & { round_finished?: boolean; round_number?: number }>(`/study/${session.value}/items/${item.value?.id}/answer`, 'POST', { answer: submitted.trim(), skip, practice: !!item.value?.practice_pending, effort: effortHard.value || (inputSignalValid && corrections >= 3) ? 'hard' : 'normal' })
+    spellingDiff.value = !skip && result.spelling_correct === false ? answerDiff(submitted, result.word) : []
     content.value = result
     if (result.round_finished) pendingReport.value = result.round_number!
     answered.value = true
@@ -593,8 +596,12 @@ let activeAudio: HTMLAudioElement | null = null
 let audioTimer: ReturnType<typeof setTimeout> | undefined
 let audioUrl: string | null = null
 let audioVersion = 0
-function clearAudio() {
+const audioBusy = ref(false)
+let studyAudio: { wordId: number; blob: Blob } | null = null
+function clearAudio(keepCache = false) {
   audioVersion++
+  audioBusy.value = false
+  if (!keepCache) studyAudio = null
   clearTimeout(audioTimer); audioTimer = undefined
   if (activeAudio) {
     activeAudio.onplaying = null; activeAudio.onerror = null; activeAudio.onended = null
@@ -609,23 +616,29 @@ function playAudio(url: string, fallback: () => void, owned = false, playing?: (
   if (owned) audioUrl = url
   const failed = () => {
     if (activeAudio !== player) return
-    clearAudio(); fallback()
+    clearAudio(true); fallback()
   }
   player.onplaying = () => { clearTimeout(audioTimer); audioTimer = undefined; playing?.() }
   player.onerror = failed
-  player.onended = () => { if (activeAudio === player) clearAudio() }
+  player.onended = () => { if (activeAudio === player) clearAudio(true) }
   audioTimer = setTimeout(failed, 8000)
   player.play().catch(failed)
 }
 function browserSpeak(text: string) {
-  if (!('speechSynthesis' in window)) { error.value = '浏览器不支持语音播放'; return }
+  if (!('speechSynthesis' in window)) { audioBusy.value = false; error.value = '浏览器不支持语音播放'; return }
   speechSynthesis.cancel()
   const voices = speechSynthesis.getVoices?.() ?? []
   const voice = voices.find(candidate => /^en(?:-|_)/i.test(candidate.lang))
-  if (voices.length && !voice) { error.value = '设备没有可用英语语音，请安装英语语音包或配置云端朗读'; return }
+  if (voices.length && !voice) { audioBusy.value = false; error.value = '设备没有可用英语语音，请安装英语语音包或配置云端朗读'; return }
   const utterance = new SpeechSynthesisUtterance(text); utterance.lang = 'en-US'; utterance.rate = 0.85
   if (voice) utterance.voice = voice
-  utterance.onerror = () => { error.value = '语音播放失败，请检查浏览器英语语音设置' }
+  const version = audioVersion
+  audioBusy.value = true
+  utterance.onend = () => { if (version === audioVersion) audioBusy.value = false }
+  utterance.onerror = () => {
+    if (version !== audioVersion) return
+    audioBusy.value = false; error.value = '语音播放失败，请检查浏览器英语语音设置'
+  }
   speechSynthesis.speak(utterance)
 }
 function legacySpeak(text: string, audio?: string) {
@@ -633,36 +646,43 @@ function legacySpeak(text: string, audio?: string) {
   else browserSpeak(text)
 }
 async function speak(text: string, audio?: string, wordId?: number, kind: 'word' | 'example' = 'word') {
-  clearAudio()
-  const version = audioVersion
+  if (audioBusy.value) return
+  const version = ++audioVersion
+  audioBusy.value = true
+  const failed = (cause: unknown) => {
+    if (speechPublic.value.browser_fallback) browserSpeak(text)
+    else { audioBusy.value = false; error.value = cause instanceof Error ? cause.message : '云端朗读失败；未启用设备语音回退' }
+  }
+  const play = (blob: Blob) => playAudio(URL.createObjectURL(blob), () => {
+    if (kind === 'word') studyAudio = null
+    failed(new Error('云端音频播放失败，请检查浏览器播放权限'))
+  }, true)
+  if (kind === 'word' && studyAudio && studyAudio.wordId === wordId) { play(studyAudio.blob); return }
   if (wordId) {
     try {
       const settings = await api<{ enabled: boolean; browser_fallback: boolean }>('/speech/settings')
       if (version !== audioVersion) return
       speechPublic.value = settings
     } catch (cause) {
-      if (version === audioVersion) error.value = cause instanceof Error ? cause.message : '无法读取朗读设置'
+      if (version === audioVersion) { audioBusy.value = false; error.value = cause instanceof Error ? cause.message : '无法读取朗读设置' }
       return
     }
     if (version !== audioVersion) return
   }
   if (!speechPublic.value.enabled) { legacySpeak(text, audio); return }
-  const failed = (cause: unknown) => {
-    if (speechPublic.value.browser_fallback) browserSpeak(text)
-    else error.value = cause instanceof Error ? cause.message : '云端朗读失败；未启用设备语音回退'
-  }
   if (!wordId) { failed(new Error('缺少词条编号，无法请求云端朗读')); return }
   try {
     const blob = await api<Blob>('/speech', 'POST', { word_id: wordId, kind }, 'download')
     if (version !== audioVersion) return
-    playAudio(URL.createObjectURL(blob), () => failed(new Error('云端音频播放失败，请检查浏览器播放权限')), true)
+    if (kind === 'word') studyAudio = { wordId, blob }
+    play(blob)
   } catch (cause) {
     if (version !== audioVersion) return
     if (cause instanceof Error && cause.message === '云端朗读未启用') { legacySpeak(text, audio); return }
     failed(cause)
   }
 }
-watch(page, clearAudio, { flush: 'sync' })
+watch(page, () => clearAudio(), { flush: 'sync' })
 async function leaveStudy() {
   clearCooldown()
   clearAudio()
@@ -707,10 +727,17 @@ onMounted(async () => {
       <section v-else-if="summary" class="panel result-panel"><span class="result-mark">✓</span><p class="eyebrow">每次回忆，都算进步</p><h1>这一轮，完成了！</h1><div class="result-stats"><div><strong>{{ summary.attempts }}</strong><span>回答次数</span></div><div><strong>{{ summary.correct }}</strong><span>正确次数</span></div><div><strong>{{ summary.attempts ? Math.round(summary.correct / summary.attempts * 100) : 0 }}%</strong><span>本次作答正确率</span></div></div><p v-if="summary.delayed_recall" class="fine">间隔回忆：{{ summary.delayed_recall.correct }}/{{ summary.delayed_recall.attempts }} 次独立答对；不含即时重输，不能等同于永久掌握。</p><p class="muted">本次练习已过关，不代表永久掌握。建议时间会按真实间隔与答题表现更新；之后可继续词库学习，或选择多个词库综合复习。</p><button class="primary" :disabled="busy" @click="leaveStudy">回到词库</button></section>
       <section v-else-if="item" class="panel study-panel">
         <p class="eyebrow">看中文 · 回忆英文</p><h1 class="meaning">{{ item.meaning }}</h1>
-        <form @submit.prevent="submit()"><label class="sr-only" for="answer">输入英文单词</label><input id="answer" ref="answerInput" v-model="answer" @beforeinput="beforeInput" @input="nativeInput" @paste="invalidateInputSignal" @copy.prevent @cut.prevent @drop="invalidateInputSignal" class="answer-input" lang="en" autocomplete="off" autocapitalize="none" :spellcheck="false" :disabled="busy || answered" placeholder="在这里输入英文" /><label class="fine review-choice"><input v-model="effortHard" type="checkbox" :disabled="busy || answered || !!item.practice_pending" />这次回忆吃力，想再巩固一次（不影响拼写判分）</label><div class="study-actions"><button type="button" class="secondary" :disabled="busy || answered || !!content" @click="reveal">揭示答案</button><button type="button" class="secondary" :disabled="busy || answered" @click="submit(true)">不会，记一下</button><button class="primary" :disabled="busy || answered || !answer.trim()">提交答案</button></div></form>
+        <form @submit.prevent="submit()">
+          <div v-if="spellingDiff.length" aria-live="polite">
+            <p class="answer-input answer-diff" lang="en"><span class="sr-only" lang="zh">你的答案：</span><template v-for="(part, index) in spellingDiff" :key="index"><span v-if="part.kind === 'same'">{{ part.text }}</span><span v-else-if="part.kind === 'wrong'" class="answer-wrong"><span class="sr-only" lang="zh">（错拼或多打）</span><s>{{ part.text.replace(/\s/g, '␣') }}</s></span><span v-else class="answer-missing"><span class="sr-only" lang="zh">{{ part.text.trim() ? '（漏写）' : '（漏空格）' }}</span><u>{{ part.text.trim() ? part.text : '∧'.repeat(part.text.length) }}</u></span></template></p>
+            <p class="fine">下划线：漏写；中划线：错拼或多打；∧：漏空格；␣：多打的空格。</p>
+          </div>
+          <template v-else><label class="sr-only" for="answer">输入英文单词</label><input id="answer" ref="answerInput" v-model="answer" @beforeinput="beforeInput" @input="nativeInput" @paste="invalidateInputSignal" @copy.prevent @cut.prevent @drop="invalidateInputSignal" class="answer-input" lang="en" autocomplete="off" autocapitalize="none" :spellcheck="false" :disabled="busy || answered" placeholder="在这里输入英文" /></template>
+          <label class="fine review-choice"><input v-model="effortHard" type="checkbox" :disabled="busy || answered || !!item.practice_pending" />这次回忆吃力，想再巩固一次（不影响拼写判分）</label><div class="study-actions"><button type="button" class="secondary" :disabled="busy || answered || !!content" @click="reveal">揭示答案</button><button type="button" class="secondary" :disabled="busy || answered" @click="submit(true)">不会，记一下</button><button class="primary" :disabled="busy || answered || !answer.trim()">提交答案</button></div></form>
         <div v-if="content" class="answer-card" aria-live="polite"><p v-if="answered" :class="['answer-status', content.correct ? 'correct' : 'incorrect']">{{ content.practice && content.spelling_correct ? '巩固拼写正确；首次成绩不变。' : content.correct ? '回答正确，记得不错！' : '还没记牢，继续后重输同一个词。' }}</p><div class="word-line">
-          <h2 class="answer-word">{{ content.word }}</h2>
-          <span class="muted">{{ content.phonetic }}</span><button class="audio-button" aria-label="播放单词发音" @click="speak(content.word, content.audio, content.word_id)">朗读单词</button></div><p>{{ content.meaning }}</p><ul v-if="content.definitions?.length" lang="en"><li v-for="definition in content.definitions.slice(0, 5)" :key="definition">{{ definition }}</li></ul><template v-if="content.example"><div class="example-line"><p lang="en">{{ content.example }}</p><button class="text-button" @click="speak(content.example!, undefined, content.word_id, 'example')">朗读例句</button></div><p class="muted">{{ content.example_translation }}</p></template><p v-else class="muted">暂无例句，可查词补全或手工添加。</p><div v-if="content.word_id" class="content-tools"><button class="secondary" :disabled="busy || editingExample" @click="enrich">查词补全</button><button class="text-button" :disabled="busy" @click="editExample">编辑例句与译文</button></div><form v-if="editingExample" class="example-editor" @submit.prevent="saveExample"><label>完整英文例句<textarea v-model="exampleDraft" lang="en" required maxlength="2000" rows="3" placeholder="填写完整英文句子"></textarea></label><label>完整中文译文<textarea v-model="translationDraft" required maxlength="2000" rows="3" placeholder="填写对应中文译文"></textarea></label><div class="content-tools"><button class="primary" :disabled="busy">保存例句与译文</button><button type="button" class="text-button" :disabled="busy" @click="editingExample = false">取消</button></div></form><p v-if="!answered" class="fine">看过答案也没关系，输入一遍加深印象，或选择“不会”。</p><button v-if="answered" ref="continueButton" class="primary wide" :disabled="busy || cooldownSeconds > 0" @click="continueStudy">{{ busy ? '正在加载…' : cooldownSeconds > 0 ? `继续（${cooldownSeconds}秒）` : '继续 →' }}</button></div>
+          <div class="answer-heading"><button type="button" class="audio-button answer-speaker" aria-label="播放答案发音" :title="audioBusy ? '正在加载或播放，请稍等' : '播放答案发音'" :disabled="audioBusy" @click="speak(content.word, content.audio, content.word_id)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" /></svg></button>
+          <h2 class="answer-word" lang="en">{{ content.word }}</h2></div>
+          <span class="muted">{{ content.phonetic }}</span></div><p>{{ content.meaning }}</p><ul v-if="content.definitions?.length" lang="en"><li v-for="definition in content.definitions.slice(0, 5)" :key="definition">{{ definition }}</li></ul><template v-if="content.example"><div class="example-line"><p lang="en">{{ content.example }}</p><button class="text-button" :disabled="audioBusy" @click="speak(content.example!, undefined, content.word_id, 'example')">朗读例句</button></div><p class="muted">{{ content.example_translation }}</p></template><p v-else class="muted">暂无例句，可查词补全或手工添加。</p><div v-if="content.word_id" class="content-tools"><button class="secondary" :disabled="busy || editingExample" @click="enrich">查词补全</button><button class="text-button" :disabled="busy" @click="editExample">编辑例句与译文</button></div><form v-if="editingExample" class="example-editor" @submit.prevent="saveExample"><label>完整英文例句<textarea v-model="exampleDraft" lang="en" required maxlength="2000" rows="3" placeholder="填写完整英文句子"></textarea></label><label>完整中文译文<textarea v-model="translationDraft" required maxlength="2000" rows="3" placeholder="填写对应中文译文"></textarea></label><div class="content-tools"><button class="primary" :disabled="busy">保存例句与译文</button><button type="button" class="text-button" :disabled="busy" @click="editingExample = false">取消</button></div></form><p v-if="!answered" class="fine">看过答案也没关系，输入一遍加深印象，或选择“不会”。</p><button v-if="answered" ref="continueButton" class="primary wide" :disabled="busy || cooldownSeconds > 0" @click="continueStudy">{{ busy ? '正在加载…' : cooldownSeconds > 0 ? `继续（${cooldownSeconds}秒）` : '继续 →' }}</button></div>
         <div v-if="!answered" class="keyboard-wrap"><button class="text-button keyboard-toggle" :aria-expanded="keyboard" @click="keyboard = !keyboard">{{ keyboard ? '收起软键盘' : '展开软键盘' }}</button><div v-if="keyboard" class="keyboard" aria-label="英文软键盘"><div v-for="row in rows" :key="row" class="keyboard-row"><button v-for="letter in row" :key="letter" :disabled="busy" @mousedown.prevent @click="key(letter)">{{ letter }}</button></div><div class="keyboard-row"><button :disabled="busy" @mousedown.prevent @click="key('-')">-</button><button :disabled="busy" @mousedown.prevent @click="key('\'')">'</button><button aria-label="英文逗号" :disabled="busy" @mousedown.prevent @click="key(',')">,</button><button class="space-key" :disabled="busy" @mousedown.prevent @click="key(' ')">空格</button><button class="delete-key" aria-label="删除一个字符" :disabled="busy" @mousedown.prevent @click="key('Backspace')">⌫</button></div></div></div>
       </section>
       <section v-else class="panel"><p>学习内容暂未载入。</p><button class="primary" :disabled="busy" @click="run(loadNext)">重新加载</button></section>
@@ -764,7 +791,7 @@ onMounted(async () => {
         </form>
         <h2>语音缓存</h2>
         <p v-if="speechCache" role="status">{{ speechCache.files }} 个文件，已用 {{ cacheSize(speechCache.bytes) }} / {{ cacheSize(speechCache.max_bytes) }}</p>
-        <p class="fine">按文本、服务和音色去重，单词／例句共用缓存。上限 100 MiB，超限删除最旧文件；缓存不属于备份内容。</p>
+        <p class="fine">按文本、服务和音色去重，所有账号共用缓存。超限删除最旧文件；缓存不属于备份内容。</p>
         <div class="content-tools"><button class="secondary" :disabled="busy" @click="refreshSpeechCache">刷新容量</button><button class="text-button danger" :disabled="busy" @click="clearSpeechCache">清空缓存</button></div>
       </section>
       <section v-else-if="page === 'backup'" class="panel database-panel" aria-labelledby="personal-heading">

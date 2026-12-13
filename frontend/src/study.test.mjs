@@ -20,7 +20,7 @@ globalThis.setInterval = fn => { tick = fn; return 1 }
 globalThis.clearInterval = () => { tick = undefined }
 globalThis.window = { speechSynthesis: {} }
 const spoken = []
-globalThis.speechSynthesis = { cancel() {}, speak: value => spoken.push(value.text) }
+globalThis.speechSynthesis = { cancel() {}, speak: value => { spoken.push(value.text); value.onend?.() } }
 globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
 const state = await import(moduleUrl(`const onMounted = () => {}; const onUnmounted = () => {};\n${script}\nexport { session, item, answer, answered, content, busy, cooldownSeconds, submit, reveal, continueStudy, studyEnter, editingExample, resetFluency, key, beforeInput, nativeInput, report, reportWords, answerInput, speak, clearAudio, resumeStudy, activeStudies, reviewDeckIds, reviewCounts, selectedReviewCount, refresh, start, deckProgress, leaveStudy, pendingReport, summary, error, effortHard, includeUnlearned, additionalDueCount };`))
 globalThis.document = { body: {}, activeElement: null }

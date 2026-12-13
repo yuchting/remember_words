@@ -20,7 +20,7 @@ const script = app.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace("import StatisticsPanel from './StatisticsPanel.vue'", "")
 const spoken = [], players = [], revoked = [], requests = []
 globalThis.window = { speechSynthesis: {} }
-globalThis.speechSynthesis = { cancel() {}, speak: value => spoken.push(value.text) }
+globalThis.speechSynthesis = { cancel() {}, speak: value => { spoken.push(value.text); value.onend?.() } }
 globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
 globalThis.Audio = class {
   constructor(src) { this.src = src; players.push(this) }
@@ -37,7 +37,7 @@ fetch = async (url, options) => {
   assert.ok(url.startsWith('/words/api/'))
   if (options.method !== 'GET') assert.ok('X-CSRF-Token' in options.headers)
   if (url.endsWith('/speech/settings')) return Response.json({ enabled, browser_fallback: fallback })
-  if (url.endsWith('/speech/cache')) return Response.json({ files: options.method === 'DELETE' ? 0 : 2, bytes: 100, max_bytes: 104857600 })
+  if (url.endsWith('/speech/cache')) return Response.json({ files: options.method === 'DELETE' ? 0 : 2, bytes: 100, max_bytes: 1_000_000_000 })
   if (url.endsWith('/admin/speech')) return Response.json(settings)
   if (pending) return pending
   if (fail) return Response.json({ detail: '云端失败' }, { status: 502 })
@@ -46,8 +46,15 @@ fetch = async (url, options) => {
 await state.speak('word', undefined, 7)
 assert.deepEqual(JSON.parse(requests.at(-1).body), { word_id: 7, kind: 'word' })
 assert.equal(players.length, 1)
+const fetched = requests.length
+await state.speak('word', undefined, 7)
+assert.equal(players.length, 1, '播放中点击不重播')
 players.at(-1).onended()
 assert.equal(revoked.length, 1)
+await state.speak('word', undefined, 7)
+assert.equal(players.length, 2)
+assert.equal(requests.length, fetched, '重播使用当前答案缓存，不再发请求')
+players.at(-1).onended()
 await state.speak('Example.', undefined, 7, 'example')
 assert.equal(JSON.parse(requests.at(-1).body).kind, 'example')
 state.clearAudio()
@@ -66,6 +73,9 @@ let resolve
 pending = new Promise(done => { resolve = done })
 const stale = state.speak('stale', undefined, 7)
 await new Promise(done => setImmediate(done))
+const loading = requests.length
+await state.speak('stale', undefined, 7)
+assert.equal(requests.length, loading, '下载中点击不发新请求')
 state.clearAudio()
 const before = players.length
 resolve(new Response(new Blob(['stale'])))

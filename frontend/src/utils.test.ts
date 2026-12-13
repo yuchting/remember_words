@@ -1,5 +1,36 @@
 import assert from 'node:assert/strict'
-import { deckStatistics, errorMessage, parseImport, reviewComplete } from './utils.ts'
+import { answerDiff, deckStatistics, errorMessage, parseImport, reviewComplete } from './utils.ts'
+
+assert.deepEqual(answerDiff(' aPqle ', 'apple'), [
+  { text: ' aP', kind: 'same' }, { text: 'q', kind: 'wrong' }, { text: 'le ', kind: 'same' },
+])
+assert.deepEqual(answerDiff('aple', 'apple'), [
+  { text: 'ap', kind: 'same' }, { text: 'p', kind: 'missing' }, { text: 'le', kind: 'same' },
+])
+assert.deepEqual(answerDiff('apxple', 'apple'), [
+  { text: 'ap', kind: 'same' }, { text: 'x', kind: 'wrong' }, { text: 'ple', kind: 'same' },
+])
+assert.deepEqual(answerDiff('Cafe\u0301 ,  te!', 'café,tea'), [
+  { text: 'Cafe\u0301 ,  te', kind: 'same' }, { text: '!', kind: 'wrong' },
+])
+assert.deepEqual(answerDiff('ice  cream', 'ice cream').filter(part => part.kind === 'wrong'), [{ text: ' ', kind: 'wrong' }])
+assert.deepEqual(answerDiff('appl', 'apple').at(-1), { text: 'e', kind: 'missing' })
+assert.deepEqual(answerDiff('in of', 'in front of'), [
+  { text: 'in ', kind: 'same' }, { text: 'front ', kind: 'missing' }, { text: 'of', kind: 'same' },
+])
+assert.deepEqual(answerDiff('infront of', 'in front of').filter(part => part.kind !== 'same'), [{ text: ' ', kind: 'missing' }])
+assert.deepEqual(answerDiff('in frxnt of', 'in front of').filter(part => part.kind !== 'same'), [{ text: 'x', kind: 'wrong' }])
+assert.deepEqual(answerDiff('forward', 'look forward to'), [
+  { text: 'look ', kind: 'missing' }, { text: 'forward', kind: 'same' }, { text: ' to', kind: 'missing' },
+])
+assert.deepEqual(answerDiff('forwrd', 'look forward to'), [
+  { text: 'look ', kind: 'missing' }, { text: 'forw', kind: 'same' }, { text: 'a', kind: 'missing' },
+  { text: 'rd', kind: 'same' }, { text: ' to', kind: 'missing' },
+])
+assert.deepEqual(answerDiff('look', 'look forward to').at(-1), { text: ' forward to', kind: 'missing' })
+assert.deepEqual(answerDiff('lookforwardto', 'look forward to').filter(part => part.kind !== 'same'), [
+  { text: ' ', kind: 'missing' }, { text: ' ', kind: 'missing' },
+])
 
 const empty = deckStatistics([], 100)
 assert.equal(empty.percentage, 0)

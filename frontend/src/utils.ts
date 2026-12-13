@@ -39,3 +39,68 @@ export function parseImport(text: string): Record<string, unknown>[] {
   }
   return value as Record<string, unknown>[]
 }
+
+type DiffPart = { text: string; kind: 'same' | 'wrong' | 'missing' }
+
+export function answerDiff(answer: string, expected: string): DiffPart[] {
+  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('en', { granularity: 'grapheme' }) : null
+  // ponytail: English casing only for alignment; scoring still uses server-side Unicode casefold.
+  const tokens = (text: string) => text.split(/(\s*,\s*)/).flatMap((part, i) => i % 2
+    ? [{ text: part, key: ',' }]
+    : (segmenter ? Array.from(segmenter.segment(part), ({ segment }) => segment) : Array.from(part))
+      .map(text => ({ text, key: text.normalize('NFC').toLowerCase() })))
+  const a = tokens(answer.trim()), b = tokens(expected.trim())
+  if (/^\S+$/.test(answer.trim()) && /\S\s+\S/.test(expected)
+    && a.map(token => token.key).join('') !== b.map(token => token.key).join('').replace(/\s/g, '')) {
+    // ponytail: align one submitted word to one expected word; multi-word input uses character alignment.
+    const phrase = expected.trim()
+    const candidates = Array.from(phrase.matchAll(/\S+/g), match => {
+      const parts = answerDiff(answer, match[0])
+      const cost = parts.reduce((sum, part) => sum + (part.kind === 'same' ? 0 : Array.from(part.text).length), 0)
+      return { start: match.index, end: match.index + match[0].length, parts, cost }
+    })
+    const best = candidates.reduce((a, b) => b.cost < a.cost ? b : a)
+    return [
+      ...(best.start ? [{ text: phrase.slice(0, best.start), kind: 'missing' as const }] : []),
+      ...best.parts,
+      ...(best.end < phrase.length ? [{ text: phrase.slice(best.end), kind: 'missing' as const }] : []),
+    ]
+  }
+  const suffix: string[] = []
+  let prefix = 0
+  while (prefix < a.length && prefix < b.length && a[prefix].key === b[prefix].key) prefix++
+  // Keep a shared ending together, e.g. “in of” vs “in front of”.
+  while (a.length > prefix && b.length > prefix && a.at(-1)!.key === b.at(-1)!.key) {
+    suffix.push(a.pop()!.text)
+    b.pop()
+  }
+  const distance = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1))
+  for (let i = a.length; i >= 0; i--) {
+    for (let j = b.length; j >= 0; j--) {
+      distance[i][j] = i === a.length ? b.length - j : j === b.length ? a.length - i
+        : a[i].key === b[j].key ? distance[i + 1][j + 1]
+        : 1 + Math.min(distance[i + 1][j + 1], distance[i + 1][j], distance[i][j + 1])
+    }
+  }
+  const parts: DiffPart[] = []
+  function add(text: string, kind: typeof parts[number]['kind']) {
+    if (!text) return
+    const last = parts.at(-1)
+    if (last?.kind === kind) last.text += text
+    else parts.push({ text, kind })
+  }
+  add(answer.slice(0, answer.length - answer.trimStart().length), 'same')
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    if (i < a.length && j < b.length && a[i].key === b[j].key) {
+      add(a[i++].text, 'same'); j++
+    } else if (i < a.length && j < b.length && distance[i][j] === 1 + distance[i + 1][j + 1]) {
+      add(a[i++].text, 'wrong'); j++
+    } else if (i < a.length && distance[i][j] === 1 + distance[i + 1][j]) {
+      add(a[i++].text, 'wrong')
+    } else {
+      add(b[j++].text, 'missing')
+    }
+  }
+  add(suffix.reverse().join('') + (answer.trim() ? answer.slice(answer.trimEnd().length) : ''), 'same')
+  return parts
+}

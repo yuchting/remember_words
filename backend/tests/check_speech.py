@@ -87,6 +87,9 @@ class SpeechTests(unittest.TestCase):
             response = self.client.post('/api/speech', json={'word_id': 1, 'kind': 'word'})
         self.assertEqual(response.status_code, 429)
 
+    def test_global_cache_limit(self):
+        self.assertEqual(speech.cache_stats()['max_bytes'], 1_000_000_000)
+
     def test_fallback_cache_eviction_and_clear(self):
         speech.save(self.configured())
         calls = []

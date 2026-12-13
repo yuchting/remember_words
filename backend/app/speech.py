@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import db
 
-MAX_CACHE = 100 * 1024 * 1024
+MAX_CACHE = 1_000_000_000
 MAX_AUDIO = 4 * 1024 * 1024
 
 
