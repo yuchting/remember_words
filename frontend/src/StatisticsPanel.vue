@@ -168,7 +168,7 @@ onBeforeUnmount(() => { requestId++ })
 .statistics-panel p { margin: 8px 0; }
 .statistics-error { color: #a43b35; overflow-wrap: anywhere; }
 .statistics-bar { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(80px, 2fr) minmax(120px, 1fr); align-items: center; gap: 12px; margin: 12px 0; overflow-wrap: anywhere; }
-.statistics-bar progress { width: 100%; height: 16px; accent-color: #315c45; }
+.statistics-bar progress { height: 16px; }
 .statistics-panel small { display: block; font-weight: normal; }
 .statistics-panel .table-scroll { margin: 12px 0; }
 @media (max-width: 680px) {

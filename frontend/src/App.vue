@@ -157,6 +157,13 @@ const exampleDraft = ref('')
 const translationDraft = ref('')
 const answerInput = ref<HTMLInputElement | null>(null)
 const keyboard = ref(false)
+const reviewOptions = ref<HTMLDetailsElement | null>(null)
+function chooseReviewDecks() {
+  if (!reviewOptions.value) return
+  reviewOptions.value.open = true
+  reviewOptions.value.querySelector('summary')?.focus()
+  reviewOptions.value.scrollIntoView({ block: 'start' })
+}
 const isParent = computed(() => user.value?.role === 'parent' || user.value?.role === 'admin')
 const totalWords = computed(() => decks.value.reduce((sum, deck) => sum + deck.total, 0))
 const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
@@ -709,19 +716,43 @@ onMounted(async () => {
   <div v-if="!ready" class="loading" role="status">词间 · 正在准备今天的学习…</div>
   <template v-else>
     <header class="header">
-      <a class="brand" href="#" @click.prevent="session ? leaveStudy() : page = 'decks'"><span class="brand-mark">词</span><span>词间<small>每天记一点，慢慢走很远</small></span></a>
+      <a class="brand" href="#" @click.prevent="session ? leaveStudy() : page = 'decks'">
+        <svg width="46" height="44" viewBox="0 0 46 44" aria-hidden="true">
+          <path fill="#42b919" d="M2 10Q2 5 8 6l15 4 15-4q6-1 6 4v23q0 4-5 5l-16 4-16-4q-5-1-5-5Z"/>
+          <path fill="#74d923" d="M5 6q0-4 5-3l13 4 13-4q5-1 5 3v25l-18 5-18-5Z"/>
+          <path d="M14 16v4m18-4v4m-14 4q5 6 10 0" fill="none" stroke="white" stroke-width="4" stroke-linecap="round"/>
+        </svg>词间
+      </a>
       <div v-if="user" class="account"><span>{{ user.username }} <small>{{ isParent ? '家长' : '学习者' }}</small></span><button class="text-button" :disabled="busy" @click="logout">退出</button></div>
-      <span v-else class="header-note">让每个单词，成为老朋友</span>
+      <span v-else class="header-note">每天记一点，慢慢走很远</span>
     </header>
     <div v-if="error" class="message error" role="alert">{{ error }}<button aria-label="关闭错误提示" @click="error = ''">×</button></div>
     <div v-if="notice" class="message success" role="status">{{ notice }}</div>
     <main v-if="!user" class="login-layout">
-      <section class="login-intro"><p class="eyebrow">一点积累 · 一点成长</p><h1>记住单词，<br>也记住进步。</h1><p>看中文，想英文。用一次次主动回忆，<br>把短暂的记忆变成长久的掌握。</p><div class="word-note"><span>grow</span><small>/ɡrəʊ/</small><strong>成长；逐渐成为</strong><p>Small steps, every day.</p></div></section>
-      <form class="panel login-form" @submit.prevent="login"><p class="eyebrow">欢迎回来</p><h2>开始今天的学习</h2><p class="muted">使用你的账号登录，接着上次的进度。</p><label>用户名<input v-model="username" autocomplete="username" required maxlength="150" placeholder="请输入用户名" /></label><label>密码<input v-model="password" type="password" autocomplete="current-password" required placeholder="请输入密码" /></label><button class="primary wide" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button><p class="fine">孩子账号由家长创建。忘记密码？请联系家长重置。</p></form>
+      <section class="login-intro">
+        <img src="./reader.svg" alt="" width="480" height="320">
+        <h1>记住单词，<span>也记住进步。</span></h1>
+        <p>看中文，想英文。每天练一点，让单词成为老朋友。</p>
+      </section>
+      <form class="panel login-form" @submit.prevent="login">
+        <h2>欢迎回来！</h2>
+        <p class="muted">登录词间，接着上次的进度学习</p>
+        <label>用户名<span class="login-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2q0-5 8-5t8 5v2"/></svg>
+          <input v-model="username" autocomplete="username" required maxlength="150" placeholder="请输入用户名" />
+        </span></label>
+        <label>密码<span class="login-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V8a5 5 0 1 1 10 0v2m-5 4v3"/></svg>
+          <input v-model="password" type="password" autocomplete="current-password" required placeholder="请输入密码" />
+        </span></label>
+        <button class="primary wide" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
+        <p class="fine">孩子账号由家长创建，忘记密码请联系家长重置。</p>
+      </form>
     </main>
     <main v-else-if="session" class="study-layout">
       <div class="section-heading"><button class="text-button" :disabled="busy" @click="leaveStudy">← 返回词库</button><span class="muted">{{ summary ? '本轮完成' : `第 ${item?.round_number ?? 1} 轮 · 已完成 ${item?.answered ?? 0}/${item?.total ?? '…'} · 剩余 ${item?.remaining ?? '…'} 词` }}</span></div>
-      <p class="fine">每次提交自动保存；返回只暂停，下次接着练。不限题量，今天练多少由你决定。输入速度不直接决定对错；反复修改会建议额外巩固，也可主动勾选回忆吃力。每词至多增加一次流畅巩固，不因打字慢无限循环。</p>
+      <progress v-if="item && !report && !summary" :value="item.answered" :max="item.total || 1" aria-label="本轮进度"></progress>
+      <details class="fine"><summary>每次提交自动保存，返回后可继续</summary>不限题量，今天练多少由你决定。输入速度不直接决定对错；反复修改会建议额外巩固，也可主动勾选回忆吃力。每词至多增加一次流畅巩固，不因打字慢无限循环。</details>
       <p v-if="additionalDueCount" class="fine" role="status">所选词库另有 {{ additionalDueCount }} 个词现已建议复习，未加入本次固定队列；完成后可重新发起复习。</p>
       <section v-if="report" class="panel"><h1>第 {{ report.round_number }} 轮报告</h1><p>正确 {{ report.correct }} · 错误 {{ report.wrong }} · 未答 {{ report.unanswered }}（不计分）</p><p class="fine">答对与流畅度分开记录；即时巩固不代表长期掌握。下轮包含错词、有限吃力巩固及范围内按 FSRS 到期的词；以前答对的词也可能因时间流逝重新出现。</p><div class="table-scroll"><table><caption class="sr-only">本轮单词结果，错词优先</caption><thead><tr><th scope="col">单词</th><th scope="col">释义</th><th scope="col">结果</th><th scope="col">下轮再练</th><th scope="col">记忆阶段</th></tr></thead><tbody><tr v-for="word in reportWords" :key="word.word_id" :class="{ 'report-wrong': word.correct !== null && !word.correct }"><th scope="row" lang="en">{{ word.word }}</th><td>{{ word.meaning }}</td><td>{{ word.evaluation }}</td><td>{{ (word.needs_retry ?? word.next_round_probability === 100) ? '是' : '否' }}</td><td>{{ word.stage < 0 ? '未学' : word.stage }}</td></tr></tbody></table></div><button :disabled="busy" @click="run(loadNext)">继续</button></section>
       <section v-else-if="summary" class="panel result-panel"><span class="result-mark">✓</span><p class="eyebrow">每次回忆，都算进步</p><h1>这一轮，完成了！</h1><div class="result-stats"><div><strong>{{ summary.attempts }}</strong><span>回答次数</span></div><div><strong>{{ summary.correct }}</strong><span>正确次数</span></div><div><strong>{{ summary.attempts ? Math.round(summary.correct / summary.attempts * 100) : 0 }}%</strong><span>本次作答正确率</span></div></div><p v-if="summary.delayed_recall" class="fine">间隔回忆：{{ summary.delayed_recall.correct }}/{{ summary.delayed_recall.attempts }} 次独立答对；不含即时重输，不能等同于永久掌握。</p><p class="muted">本次练习已过关，不代表永久掌握。建议时间会按真实间隔与答题表现更新；之后可继续词库学习，或选择多个词库综合复习。</p><button class="primary" :disabled="busy" @click="leaveStudy">回到词库</button></section>
@@ -746,11 +777,36 @@ onMounted(async () => {
       <nav class="tabs" aria-label="主要导航"><button :class="{ active: page === 'decks' }" @click="page = 'decks'">我的词库</button><button :class="{ active: page === 'overall-statistics' }" @click="page = 'overall-statistics'">总体统计</button><button :class="{ active: page === 'import' }" @click="page = 'import'">导入词库</button><button :disabled="busy" :class="{ active: page === 'backup' }" @click="page = 'backup'">个人备份</button><button v-if="isParent" :class="{ active: page === 'family' }" @click="page = 'family'">家庭管理</button><button v-if="isParent" :disabled="busy" :class="{ active: page === 'speech' }" @click="openSpeech">云端朗读</button></nav>
       <template v-if="page === 'decks'">
         <section v-for="progress in activeStudies" :key="progress.id" class="panel" aria-label="已保存的学习进度"><h2>{{ progress.deck_name || '跨词库综合复习' }} · 第 {{ progress.round_number }} 轮</h2><p>本轮已提交 {{ progress.answered }}/{{ progress.total }} 词，剩余 {{ progress.remaining }} 词（待巩固题仍需重输）。{{ progress.round_number > 1 ? '本轮包含错词、额外巩固及范围内按 FSRS 到期的词。' : '本轮覆盖本次学习的全部单词。' }}</p><p class="fine">每次提交自动保存，返回不会结算本轮，可分几天完成；提示、不会与答错不算独立回忆成功。</p><button :disabled="busy" @click="resumeStudy(progress)">继续学习</button><button v-if="progress.round_number > 1" :disabled="busy" @click="showPreviousReport(progress)">查看上一轮报告</button></section>
-        <section class="welcome"><div><p class="eyebrow">把今天的一点，变成明天的更多</p><h1>你好，{{ user.username }}。</h1><p class="muted">不必一次记住所有，只要每天向前一点。</p><p class="fine">各词库独立保存轮次与进度；切换词库不会丢失已答记录。</p></div><div class="today-date">{{ new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) }}</div></section>
-        <section class="review-banner"><div><span class="eyebrow">跨词库综合复习</span><h2>{{ due ? `${due} 个单词，等你再见一面` : '今天的复习，已安排妥当' }}</h2><p>{{ due ? '趁记忆还在，给它一点巩固。' : '暂时没有到期单词，挑一个词库开始学习吧。' }}</p></div><button :disabled="busy || !reviewDeckIds.length || (!selectedReviewCount && !(includeUnlearned && selectedUnlearnedCount))" @click="start()">复习所选词库（{{ selectedReviewCount }} 词到期{{ includeUnlearned ? `，另含 ${selectedUnlearnedCount} 词未过关` : '' }}）</button></section>
-        <fieldset class="panel"><legend>选择综合复习范围</legend><p class="fine">FSRS 根据真实间隔与回忆表现安排再练；以前答对但现已到期的词也会入选，不是全部重做。任务队列固定，可分 2～3 天暂停、恢复；期间新增到期词只提示，不悄悄追加。若所选词库已有其他活动任务，请先继续原任务。</p><label class="review-choice"><input v-model="includeUnlearned" type="checkbox" :disabled="busy" />包含未学／尚未过关的词（考前避免漏练）</label><button class="text-button" :disabled="busy" @click="reviewDeckIds = decks.map(deck => deck.id)">全选词库</button><button class="text-button" :disabled="busy" @click="reviewDeckIds = []">取消全选</button><label v-for="deck in decks" :key="deck.id" class="review-choice"><input v-model="reviewDeckIds" type="checkbox" :value="deck.id" :disabled="busy" />{{ deck.name }}（{{ reviewCounts[deck.id] ?? 0 }} 词可复习）</label></fieldset>
+        <section class="welcome"><h1>你好，{{ user.username }}！</h1><div class="today-date">{{ new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) }}</div></section>
+        <section v-if="decks.length" class="panel review-panel">
+          <div class="review-banner">
+            <img src="./reader.svg" alt="" width="156" height="104">
+            <div><span class="eyebrow">跨词库综合复习</span><h2>{{ due ? `${due} 个单词等你复习` : '暂时没有到期单词' }}</h2><p>{{ due ? '趁记忆还在，给它一点巩固。' : '挑一个词库开始学习吧。' }}</p></div>
+            <button v-if="!reviewDeckIds.length" class="primary" :disabled="busy" @click="chooseReviewDecks">选择复习词库</button>
+            <button v-else class="primary" :disabled="busy || (!selectedReviewCount && !(includeUnlearned && selectedUnlearnedCount))" @click="start()">复习所选词库<small>{{ selectedReviewCount }} 词到期{{ includeUnlearned ? `，另含 ${selectedUnlearnedCount} 词未过关` : '' }}</small></button>
+          </div>
+          <details ref="reviewOptions">
+            <summary>选择综合复习范围（已选 {{ reviewDeckIds.length }} 个词库）</summary>
+            <p class="fine">FSRS 根据真实间隔与回忆表现安排再练；以前答对但现已到期的词也会入选，不是全部重做。任务队列固定，可分 2～3 天暂停、恢复；期间新增到期词只提示，不悄悄追加。若所选词库已有其他活动任务，请先继续原任务。</p>
+            <label class="review-choice"><input v-model="includeUnlearned" type="checkbox" :disabled="busy" />包含未学／尚未过关的词（考前避免漏练）</label>
+            <div class="content-tools"><button class="text-button" :disabled="busy" @click="reviewDeckIds = decks.map(deck => deck.id)">全选词库</button><button class="text-button" :disabled="busy" @click="reviewDeckIds = []">取消全选</button></div>
+            <label v-for="deck in decks" :key="deck.id" class="review-choice"><input v-model="reviewDeckIds" type="checkbox" :value="deck.id" :disabled="busy" />{{ deck.name }}（{{ reviewCounts[deck.id] ?? 0 }} 词可复习）</label>
+          </details>
+        </section>
         <div class="section-heading"><h2>我的词库 <span class="count">{{ decks.length }}</span></h2><span class="muted">共 {{ totalWords }} 个单词</span></div>
-        <div v-if="decks.length" class="deck-grid"><article v-for="(deck, index) in decks" :key="deck.id" class="panel deck-card"><span class="deck-icon" :class="`tone-${index % 3}`">{{ deck.name?.slice(0, 1) || '词' }}</span><h3>{{ deck.name || '未命名词库' }}</h3><p class="muted">{{ deck.total }} 个单词 <span class="dot">·</span> 已过关 {{ deck.learned ?? 0 }} 个 <span class="dot">·</span> {{ deck.due }} 个待复习</p><button class="secondary" :disabled="busy" @click="openStatistics(deck.id)">统计信息</button><button class="secondary" :disabled="busy" @click="openDeck(deck.id)">管理词库</button><p v-if="deckProgress(deck.id)" class="fine">第 {{ deckProgress(deck.id)!.round_number }} 轮 · 已答 {{ deckProgress(deck.id)!.answered }}/{{ deckProgress(deck.id)!.total }}</p><div class="deck-footer"><span class="fine">{{ deck.started_at ? '已开始学习' : '等待初次相遇' }}</span><button class="text-button" :disabled="busy || !deck.total" @click="start(deck)">{{ deck.started_at ? '继续学习' : '开始学习' }} →</button></div></article></div>
+        <div v-if="decks.length" class="deck-grid">
+          <article v-for="(deck, index) in decks" :key="deck.id" class="panel deck-card" :class="`tone-${index % 3}`">
+            <h3><span class="deck-icon" aria-hidden="true">{{ Array.from(deck.name || '词')[0] }}</span>{{ deck.name || '未命名词库' }}</h3>
+            <p class="muted">共 {{ deck.total }} 词 · 已过关 {{ deck.learned ?? 0 }} 词 · 待复习 {{ deck.due }} 词</p>
+            <progress :value="deck.learned ?? 0" :max="deck.total || 1" aria-label="词库已过关比例"></progress>
+            <p v-if="deckProgress(deck.id)" class="fine">第 {{ deckProgress(deck.id)!.round_number }} 轮 · 已答 {{ deckProgress(deck.id)!.answered }}/{{ deckProgress(deck.id)!.total }}</p>
+            <div class="deck-footer">
+              <button class="secondary" :disabled="busy" @click="openStatistics(deck.id)">统计信息</button>
+              <button class="secondary" :disabled="busy" @click="openDeck(deck.id)">管理词库</button>
+              <button class="primary" :disabled="busy || !deck.total" @click="start(deck)">{{ deck.started_at ? '继续学习' : '开始学习' }} →</button>
+            </div>
+          </article>
+        </div>
         <section v-else class="panel empty"><h3>第一本词库，从这里开始</h3><p class="muted">导入一份 JSON 单词表，开启你的记忆旅程。</p><button class="primary" @click="page = 'import'">导入词库</button></section>
       </template>
       <StatisticsPanel v-else-if="page === 'overall-statistics'" :load="api" :decks="decks" />
@@ -844,7 +900,23 @@ onMounted(async () => {
         <p class="fine">修改或删除词条、重置进度会结束包含该词条的活动批次。</p>
         <form v-if="wordDraft" class="example-editor" @submit.prevent="saveWord"><h2>编辑 {{ wordDraft.word }}</h2><label>释义<textarea v-model="wordDraft.meaning" required maxlength="2000" :disabled="busy"></textarea></label><label>英文例句<textarea v-model="wordDraft.example" maxlength="2000" :disabled="busy"></textarea></label><label>中文译文<textarea v-model="wordDraft.example_translation" maxlength="2000" :disabled="busy"></textarea></label><div class="content-tools"><button class="primary" :disabled="busy || !wordDraft.meaning.trim()">保存词条</button><button type="button" class="text-button" :disabled="busy" @click="wordDraft = null">取消</button></div></form>
         <section v-if="history" class="history-panel" aria-label="学习历史"><h2>{{ historyWord }} · 真实学习记录</h2><p>当前阶段：{{ history.stage }} · 下次复习：{{ dateTime(history.due_at) }}</p><ol class="stage-track"><li v-for="(interval, i) in history.intervals" :key="i" :class="{ current: i === history.stage }">阶段 {{ i }}<br>{{ intervalLabel(interval) }}</li></ol><p class="fine">阶段仅为兼容展示，固定间隔刻度不是实际排期；以下为真实答题时间线，下次建议时间由 FSRS 更新。旧记录首次有效检验后初始化模型，不补造历史记忆参数。</p><ol class="attempt-timeline"><li v-for="(attempt, i) in history.attempts" :key="i" :class="attempt.correct ? 'correct' : 'incorrect'"><strong>{{ attempt.correct ? '答对' : '答错' }}</strong> · {{ dateTime(attempt.created_at) }} · 第 {{ attempt.round_number }} 轮 · 输入：{{ attempt.answer || '（未输入）' }}</li></ol><p v-if="!history.attempts.length">暂无答题历史。</p><button class="text-button" @click="history = null">收起历史</button></section>
-        <div v-if="detail.words.length" class="table-scroll"><table><caption>共 {{ detail.words.length }} 个词条</caption><thead><tr><th>英文</th><th>释义</th><th>例句 / 译文</th><th>学习进度</th><th>操作</th></tr></thead><tbody><tr v-for="word in detail.words" :key="word.id"><td>{{ word.word }}</td><td>{{ word.meaning }}</td><td>{{ word.example }}<br>{{ word.example_translation }}</td><td>阶段 {{ word.stage }}<br>答对 {{ word.correct }} / {{ word.attempts }}<br>下次：{{ dateTime(word.due_at) }}<br>最近：{{ dateTime(word.last_answer_at) }}</td><td><div class="word-tools"><button class="text-button" :disabled="busy" @click="wordDraft = { ...word }">编辑</button><button class="text-button" :disabled="busy" @click="showHistory(word)">历史趋势</button><button class="text-button danger" :disabled="busy" @click="changeWord(word, true)">重置进度</button><button class="text-button danger" :disabled="busy" @click="changeWord(word, false)">删除</button></div></td></tr></tbody></table></div><p v-else>词库为空。仍可改名、导出或删除。</p>
+        <div v-if="detail.words.length" class="table-scroll word-list">
+          <table><caption>共 {{ detail.words.length }} 个词条</caption>
+            <thead><tr><th>英文</th><th>释义</th><th>例句 / 译文</th><th>学习进度</th><th>操作</th></tr></thead>
+            <tbody><tr v-for="word in detail.words" :key="word.id">
+              <th scope="row" lang="en">{{ word.word }}</th>
+              <td>{{ word.meaning }}</td>
+              <td><template v-if="word.example || word.example_translation">{{ word.example }}<br>{{ word.example_translation }}</template></td>
+              <td>阶段 {{ word.stage }}<br>答对 {{ word.correct }} / {{ word.attempts }}<br>下次：{{ dateTime(word.due_at) }}<br>最近：{{ dateTime(word.last_answer_at) }}</td>
+              <td><div class="word-tools">
+                <button class="text-button" :disabled="busy" @click="wordDraft = { ...word }">编辑</button>
+                <button class="text-button" :disabled="busy" @click="showHistory(word)">历史趋势</button>
+                <button class="text-button danger" :disabled="busy" @click="changeWord(word, true)">重置进度</button>
+                <button class="text-button danger" :disabled="busy" @click="changeWord(word, false)">删除</button>
+              </div></td>
+            </tr></tbody>
+          </table>
+        </div><p v-else>词库为空。仍可改名、导出或删除。</p>
       </section>
       <template v-else-if="page === 'family' && isParent"><div class="section-heading"><div><p class="eyebrow">陪伴成长</p><h1>家庭管理</h1></div></div><section class="panel"><h2>创建孩子账号</h2><form class="child-form" @submit.prevent="createChild"><label>用户名<input v-model="childName" :disabled="busy" autocomplete="off" required maxlength="150" placeholder="孩子的用户名" /></label><label>初始密码<input v-model="childPassword" :disabled="busy" autocomplete="new-password" type="password" required placeholder="设置初始密码" /></label><button class="primary" :disabled="busy">创建账号</button></form></section><section class="panel family-list"><h2>孩子与账号</h2><p class="fine">重置密码后，请将新密码告知孩子。停用不会删除学习记录。</p><div v-for="child in users.filter(u => u.id !== user?.id)" :key="child.id" class="child-row"><div class="child-info"><strong>{{ child.username }}</strong><span :class="['badge', { inactive: (child.is_active === false || child.is_active === 0) }]">{{ (child.is_active === false || child.is_active === 0) ? '已停用' : '正常' }}</span></div><form class="reset-form" @submit.prevent="updateChild(child, true)"><label class="sr-only" :for="`password-${child.id}`">{{ child.username }} 的新密码</label><input :id="`password-${child.id}`" v-model="resetPasswords[child.id]" :disabled="busy" type="password" autocomplete="new-password" required placeholder="输入新密码" /><button class="secondary" :disabled="busy">重置密码</button></form><button class="text-button" :class="{ danger: child.is_active !== false && child.is_active !== 0 }" :disabled="busy" @click="updateChild(child, false)">{{ (child.is_active === false || child.is_active === 0) ? '启用账号' : '停用账号' }}</button></div><p v-if="!users.some(u => u.id !== user?.id)" class="muted">还没有孩子账号，在上方创建第一个。</p></section>
         <section class="panel database-panel" aria-labelledby="database-heading">
