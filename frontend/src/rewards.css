@@ -1,0 +1,566 @@
+/* Phase 4: Reward Avatar, Home Reward Strip, Dress-up Shop, Parent Admin Panel, and Study Panel Themes */
+
+/* ======================== Reward Avatar ======================== */
+.reward-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 50%;
+  line-height: 0;
+}
+.reward-avatar-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.reward-avatar--sm { width: 52px; height: 52px; }
+.reward-avatar--md { width: 78px; height: 78px; }
+.reward-avatar--lg { width: 104px; height: 104px; }
+
+/* ======================== Home Reward Strip ======================== */
+.home-welcome-profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.home-welcome-text {
+  display: grid;
+  gap: 6px;
+}
+.home-welcome-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.home-reward-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.reward-title-pill {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #fff3d1;
+  border: 2px solid #f0ca67;
+  color: #6f4700;
+  font-weight: 800;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.home-diamond-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #e6f6ff;
+  border: 2px solid #8bd0f5;
+  color: #085582;
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+.shop-diamond-icon {
+  color: #1693d9;
+  font-size: 1.15em;
+  line-height: 1;
+}
+
+/* ======================== Dress-up Shop ======================== */
+.dressup-shop {
+  display: grid;
+  gap: 20px;
+}
+.shop-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.shop-balance-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: 18px;
+  background: #eaf7ff;
+  border: 2px solid #96d4f7;
+}
+.shop-balance-card > div {
+  display: grid;
+  gap: 2px;
+}
+.shop-balance-num {
+  font-size: 1.3rem;
+  color: #07537f;
+}
+.shop-paused-banner {
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: #fff8e6;
+  border: 2px solid #f0ca67;
+  color: #6b4600;
+}
+.shop-paused-banner p {
+  margin-top: 4px;
+  color: #6b4600;
+}
+.shop-showcase {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 18px;
+  border-radius: 20px;
+  background: #f4fafd;
+  border: 2px solid var(--line);
+}
+.shop-showcase-info {
+  flex: 1 1 260px;
+  display: grid;
+  gap: 12px;
+}
+.shop-identity-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.1rem;
+}
+.shop-preview-tag {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #e5f3ff;
+  border: 1px solid #6ec1ef;
+  color: #085d8e;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.shop-slots-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.shop-slots-summary > div {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1.5px solid var(--line);
+}
+.shop-slots-summary dt {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.shop-slots-summary dd {
+  margin: 2px 0 0;
+  font-weight: 750;
+  color: var(--ink);
+}
+.shop-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 2px solid var(--line);
+  padding-bottom: 12px;
+}
+.shop-tab-btn {
+  min-height: 44px;
+  padding: 10px 18px;
+  color: var(--muted);
+  background: #f5f9fc;
+  box-shadow: none;
+}
+.shop-tab-btn.active {
+  color: var(--blue);
+  background: #e0f5ff;
+  border-color: #6bc9f5;
+}
+.shop-section {
+  display: grid;
+  gap: 18px;
+}
+.shop-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.base-avatar-grid,
+.shop-item-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+.shop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 2px solid var(--line);
+}
+.shop-card.selected {
+  border-color: #67c44b;
+  background: #f7fff2;
+}
+.shop-card.previewed {
+  border-color: #3da8e6;
+  box-shadow: 0 0 0 3px #dff3ff;
+}
+.shop-card-body {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  flex: 1;
+}
+.shop-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.shop-price-tag {
+  font-weight: 800;
+  color: #085d8e;
+}
+.shop-equipped-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: #287516;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.shop-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+.shop-card-actions .primary,
+.shop-card-actions .secondary {
+  flex: 1 1 110px;
+  min-height: 44px;
+}
+.title-card-preview {
+  width: 100%;
+  padding: 14px 12px;
+  border-radius: 14px;
+  background: #f5f9fc;
+  text-align: center;
+}
+.theme-swatch {
+  width: 100%;
+  height: 76px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  border: 2px solid var(--line);
+  background: #f7fbfd;
+}
+.theme-swatch-inner {
+  padding: 4px 14px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 1.05rem;
+  border: 1.5px solid #d5e3ec;
+}
+.theme-live-preview-wrap {
+  display: grid;
+  gap: 10px;
+}
+.theme-preview-stage {
+  margin: 0;
+  padding: 20px;
+}
+.theme-preview-meaning {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 8px 0 12px;
+}
+.theme-preview-input {
+  max-width: 340px;
+  margin: 0 auto 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 2px solid #cbdbe4;
+  background: #ffffff;
+  color: var(--ink);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.theme-preview-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 20px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+.ledger-plus {
+  color: var(--green);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.ledger-minus {
+  color: var(--red);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.shop-ledger-more {
+  display: flex;
+  justify-content: center;
+}
+
+/* Confirmation Modal Dialog */
+.shop-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(20, 38, 54, 0.56);
+}
+.shop-dialog {
+  width: min(480px, 100%);
+  max-height: calc(100svh - 32px);
+  overflow-y: auto;
+  background: #ffffff;
+}
+.shop-confirm-details {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 14px;
+  border-radius: 16px;
+  background: #f5f9fc;
+  border: 1.5px solid var(--line);
+}
+.shop-confirm-details > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shop-confirm-details dt {
+  color: var(--muted);
+}
+.shop-confirm-details dd {
+  margin: 0;
+  font-weight: 700;
+}
+.shop-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* ======================== Parent Admin Rewards Panel ======================== */
+.admin-rewards-panel {
+  display: grid;
+  gap: 20px;
+}
+.admin-rewards-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-rewards-section {
+  display: grid;
+  gap: 14px;
+}
+.admin-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.admin-disable-confirm {
+  margin-top: 8px;
+}
+.admin-disable-confirm .content-tools {
+  margin-top: 12px;
+}
+.admin-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+.admin-create-title-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr auto;
+  align-items: end;
+  gap: 12px;
+}
+.admin-price-input {
+  width: 112px;
+}
+.admin-enabled-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.admin-children-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+.admin-child-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 2px solid var(--line);
+  background: #f8fbfd;
+}
+.admin-child-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.admin-child-balance {
+  font-size: 1rem;
+  color: var(--ink);
+}
+.admin-child-ledger {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 2px solid var(--line);
+  background: #fafdff;
+}
+
+/* ======================== Study Panel Themes (Outer Frame Only) ========================
+ * Strict readability & contrast contract:
+ * - Themes decorate ONLY the outer panel border, outer frame background, and
+ *   non-interactive corner motifs (pointer-events: none).
+ * - Inner study text (.meaning, #answer, .answer-card, .correct, .incorrect,
+ *   :focus-visible, keyboard controls) stays on crisp high-contrast surfaces
+ *   with original ink/green/red semantics preserved.
+ * - Tactical/space themes (island_mission, star_scouts) use topographic map,
+ *   compass, radio-wave, constellation, and radar motifs only — NO weapons.
+ */
+
+.study-theme-bow-tea-party {
+  --trim: url('./themes/bow-tea-party.svg');
+  --paper: url('./themes/tea.svg');
+  --rim: #e889a9;
+  --wash: #ffe3ee;
+}
+.study-theme-rainbow-meadow {
+  --trim: url('./themes/rainbow-meadow.svg');
+  --paper: url('./themes/meadow.svg');
+  --placement: bottom center / 240px 160px repeat-x;
+  --rim: #61b8e2;
+  --wash: #dcf6ff;
+}
+.study-theme-muddy-boots {
+  --trim: url('./themes/muddy-boots.svg');
+  --paper: url('./themes/rain.svg');
+  --rim: #e7a82c;
+  --wash: #fff1c6;
+}
+.study-theme-pixel-arena {
+  --trim: url('./themes/pixel-arena.svg');
+  --paper: url('./themes/levels.svg');
+  --rim: #339869;
+  --wash: #dcf8e5;
+  border-radius: 12px;
+}
+.study-theme-island-ops {
+  --trim: url('./themes/island-ops.svg');
+  --paper: url('./themes/map.svg');
+  --rim: #678759;
+  --wash: #ecf0d5;
+}
+.study-theme-star-scouts {
+  --trim: url('./themes/star-scouts.svg');
+  --paper: url('./themes/chart.svg');
+  --rim: #496fa9;
+  --wash: #dae8ff;
+}
+:is(.study-panel, .theme-swatch)[class*="study-theme-"] {
+  --edge: clamp(20px, 4vw, 32px);
+  position: relative;
+  overflow: hidden;
+  padding: calc(var(--edge) + 8px);
+  border-color: var(--rim);
+  background: radial-gradient(ellipse, #fffffff5 5%, #ffffff96 56%, transparent 95%),
+    var(--paper) var(--placement, center / 240px 160px), var(--wash);
+  box-shadow: 0 4px var(--rim);
+}
+/* Fixed corners, whole repeats along each edge even as feedback changes height. */
+:is(.study-panel, .theme-swatch)[class*="study-theme-"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: var(--edge) solid transparent;
+  border-image: var(--trim) 32 / 1 round;
+}
+.theme-swatch[class*="study-theme-"] {
+  --edge: 20px;
+  height: 100px;
+  padding: var(--edge);
+  background-size: auto, 150px 100px, auto;
+}
+
+/* Keep inner text, input, answer card, and focus states crisp and high contrast */
+.study-panel[class*="study-theme-"] .meaning {
+  color: #1f3347;
+}
+.study-panel[class*="study-theme-"] .answer-input {
+  background: #ffffff;
+  color: #1f3347;
+}
+.study-panel[class*="study-theme-"] .answer-input:focus {
+  border-color: #0877c2;
+  box-shadow: 0 0 0 3px #cdeeff;
+}
+
+@media (max-width: 760px) {
+  .admin-create-title-grid {
+    grid-template-columns: 1fr;
+  }
+  .shop-balance-card {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shop-card,
+  .shop-tab-btn {
+    transition: none;
+  }
+}

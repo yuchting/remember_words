@@ -20,13 +20,12 @@ try {
     if (path.endsWith('/speech/cache')) value = { files: 1234, bytes: 5345280, max_bytes: 104857600 }
     if (path.endsWith('/speech/settings')) value = { enabled: false, browser_fallback: false }
     if (path.endsWith('/statistics')) value = { totals: { total: 100, passed: 20, due: 10, stages: { '-1': 80, '0': 20 } }, decks: [{ id: 1, name: '小学英语', total: 100, passed: 20, due: 10 }], mistakes: [], first_round: { new: { attempts: 0, correct: 0, accuracy: null }, review: { attempts: 0, correct: 0, accuracy: null } }, daily: [], upcoming_due: [], new_passed_available: false, new_passed_note: '历史未记录过关时间' }
-    if (path.endsWith('/study') && route.request().method() === 'POST') value = { id: 1 }
-    if (path.endsWith('/next')) value = { complete: false, additional_due_count: 12, item: { id: 1, round_number: 1, answered: 0, total: 100, remaining: 100, meaning: '非常美好的；精彩的；令人赞叹的' } }
-    if (path.endsWith('/reveal')) value = { word: 'wonderful', meaning: '非常美好的；精彩的；令人赞叹的', phonetic: '/ˈwʌndəfəl/', word_id: 1, example: 'We had a wonderful time learning English together.', example_translation: '我们一起学习英语，度过了美好的时光。' }
+    if (path.endsWith('/study') && route.request().method() === 'POST') value = { id: path.endsWith('/reviews/study') ? 2 : 1 }
+    if (path.endsWith('/next')) value = { complete: false, additional_due_count: path.endsWith('/2/next') ? 12 : 0, item: { id: 1, round_number: 1, answered: 0, total: 100, remaining: 100, meaning: '非常美好的；精彩的；令人赞叹的' } }
     if (path.endsWith('/answer')) {
       const { answer, skip } = route.request().postDataJSON()
       const word = ['in of', 'infront of', 'frxnt'].includes(answer) ? 'in front of' : 'wonderful'
-      value = { word, correct: false, spelling_correct: !skip && answer === word, meaning: '非常美好的', word_id: 1 }
+      value = { word, correct: false, spelling_correct: !skip && answer === word, meaning: '非常美好的', word_id: 1, example: 'We had a wonderful time learning English together.', example_translation: '我们一起学习英语，度过了美好的时光。' }
     }
     await route.fulfill({ json: value })
   })
@@ -49,6 +48,7 @@ try {
     await page.reload()
     await page.getByRole('button', { name: '云端朗读', exact: true }).waitFor()
     await check('decks', width, height)
+    await page.getByRole('button', { name: '选择复习词库', exact: true }).click()
     await page.getByRole('button', { name: '全选词库', exact: true }).click()
     await page.getByRole('button', { name: /复习所选词库/ }).click()
     await page.getByText(/所选词库另有 12 个词/).waitFor()
@@ -60,9 +60,11 @@ try {
     }
     await page.getByRole('button', { name: '我的词库', exact: true }).click()
     await page.getByRole('button', { name: '开始学习', exact: false }).last().click()
-    await page.getByRole('button', { name: '揭示答案', exact: true }).waitFor()
+    await page.locator('#answer').waitFor()
+    assert.equal(await page.getByRole('button', { name: '揭示答案', exact: true }).count(), 0)
+    assert.equal(await page.locator('.answer-card').count(), 0)
     await check('study', width, height)
-    if (width >= 681) {
+    if (width > height && height >= 600) {
       const submit = await page.getByRole('button', { name: '提交答案', exact: true }).boundingBox()
       assert.ok(submit.y + submit.height <= height, 'landscape submit button visible without scroll')
     }
@@ -78,7 +80,8 @@ try {
     assert.equal(await answer.evaluate(clipboardAllowed, 'cut'), false)
     assert.equal(await answer.evaluate(clipboardAllowed, 'paste'), true)
     await check('keyboard', width, height)
-    await page.getByRole('button', { name: '揭示答案', exact: true }).click()
+    await answer.fill('wqnderfl')
+    await page.getByRole('button', { name: '提交答案', exact: true }).click()
     await page.getByRole('button', { name: '朗读例句', exact: true }).waitFor()
     const speaker = page.getByRole('button', { name: '播放答案发音' })
     const heading = page.getByRole('heading', { name: 'wonderful', exact: true })
@@ -88,8 +91,7 @@ try {
     await check('answer', width, height)
     await page.getByRole('button', { name: '编辑例句与译文', exact: true }).click()
     assert.equal(await page.getByLabel('完整英文例句').evaluate(clipboardAllowed, 'copy'), true)
-    await answer.fill('wqnderfl')
-    await page.getByRole('button', { name: '提交答案', exact: true }).click()
+    await page.getByRole('button', { name: '取消', exact: true }).click()
     const wrong = page.locator('.answer-wrong')
     await wrong.waitFor()
     assert.equal(await wrong.locator('s').textContent(), 'q')

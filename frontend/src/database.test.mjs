@@ -5,6 +5,7 @@ import ts from 'typescript'
 // 执行真实组件逻辑，不挂载页面，不连接真实数据库。
 const moduleUrl = code => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString('base64')}`
 const utils = moduleUrl(await readFile(new URL('./utils.ts', import.meta.url), 'utf8'))
+const comboAudio = moduleUrl(await readFile(new URL('./comboAudio.ts', import.meta.url), 'utf8'))
 const app = await readFile(new URL('./App.vue', import.meta.url), 'utf8')
 const script = app.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace('nextTick, onMounted,', 'nextTick,')
@@ -13,7 +14,8 @@ const script = app.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace('import.meta.env.BASE_URL', "'/words/'")
   .replace("from 'vue'",  `from '${import.meta.resolve('vue')}'`)
   .replace("from './utils'", `from '${utils}'`)
-  .replace("import StatisticsPanel from './StatisticsPanel.vue'", "")
+  .replace("from './comboAudio'", `from '${comboAudio}'`)
+  .replace(/^import .+ from '\.\/[^']+\.vue'\s*$/gm, '')
 const state = await import(moduleUrl(`const onMounted = () => {};\n${script}\nexport { api, user, session, csrf, busy, error, notice, password, childPassword, resetPasswords, exportPassword, restorePassword, restoreFile, restoreConfirmation, restoreUnderstood, canRestore, selectRestoreFile, exportDatabase, restoreDatabase, personalPassword, personalFile, personalUnderstood, personalConfirmation, canRestorePersonal, restorePersonalBackup, personalExportPassword, exportPersonalBackup, selectPersonalFile };`))
 globalThis.window = {}
 const file = new File(['SQLite test'], 'backup.sqlite3')

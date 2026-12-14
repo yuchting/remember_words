@@ -22,7 +22,12 @@ class MultiStudyChecks(unittest.TestCase):
         question = self.client.get(f'/api/study/{other}/next').json()
         item = self.client.get(f'/api/study/{sid}/next').json()['item']
         self.post(f'/api/study/{sid}/items/{item["id"]}/answer', {'skip': True})
-        self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 1})
+        first_word = 'hello' if item['meaning'] == '你好' else 'world'
+        self.post(f'/api/study/{sid}/items/{item["id"]}/answer', {'answer': first_word, 'practice': True})
+        item2 = self.client.get(f'/api/study/{sid}/next').json()['item']
+        second_word = 'hello' if item2['meaning'] == '你好' else 'world'
+        self.post(f'/api/study/{sid}/items/{item2["id"]}/answer', {'answer': second_word})
+        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 2}).status_code, 404)
         self.assertEqual(self.client.get(f'/api/study/{other}/next').json(), question)
         sessions = self.client.get('/api/study/active').json()['sessions']
         self.assertEqual([s['round_number'] for s in sessions], [2, 1])
@@ -98,7 +103,7 @@ class MultiStudyChecks(unittest.TestCase):
             self.assertEqual(len(backup['study_sessions']), 2)
             self.assertEqual({s['kind'] for s in backup['study_sessions']}, {'new', 'review'})
         # 严格 schema 校验须同时支持旧版整库备份及新索引。
-        for schema in (database.BASE_SCHEMA, database.SCHEMA_V2, database.SCHEMA):
+        for schema in (database.BASE_SCHEMA, database.SCHEMA_V2, database.SCHEMA_V3, database.SCHEMA_V4, database.SCHEMA_V5, database.SCHEMA):
             with sqlite3.connect(':memory:') as db:
                 db.executescript(schema)
                 db.execute('INSERT INTO users VALUES(1,?,?,?,1)', ('parent', core.hasher.hash('password123'), 'parent'))
@@ -125,7 +130,7 @@ class MultiStudyChecks(unittest.TestCase):
             with patch.object(database, 'DB_PATH', path):
                 database.initialize()
             with sqlite3.connect(path) as db:
-                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 5)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 6)
 
     def test_migration_preserves_every_row_and_position(self):
         for schema in (database.BASE_SCHEMA, database.SCHEMA_V2):
@@ -145,7 +150,7 @@ class MultiStudyChecks(unittest.TestCase):
                 items = db.execute('SELECT id,session_id,word_id,round_number,position,hint_used FROM study_items').fetchall()
                 database.migrate(db)
                 database.migrate(db)
-                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 5)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 6)
                 for table in tables:
                     self.assertEqual([row[:len(before[table][0])] for row in db.execute(f'SELECT * FROM {table}')], before[table])
                 self.assertEqual(db.execute('SELECT id,session_id,word_id,round_number,position,hint_used FROM study_items').fetchall(), items)

@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch, onUnmounted } from 'vue'
 import { answerDiff, deckStatistics, errorMessage, parseImport, reviewComplete } from './utils'
+import { type ComboMilestone, createComboAudioController, formatComboText, getComboTier, parseComboMilestone } from './comboAudio'
+import type { RewardsState } from './rewardsData'
 import StatisticsPanel from './StatisticsPanel.vue'
+import ComboEffects from './ComboEffects.vue'
+import RewardAvatar from './RewardAvatar.vue'
+import DressupShop from './DressupShop.vue'
+import AdminRewardsPanel from './AdminRewardsPanel.vue'
 
 type User = { id: number; username: string; role: string; is_active?: boolean | number }
 type Deck = { id: number; name: string; total: number; due: number; learned?: number; started_at?: string }
 type Progress = { id: number; round_number: number; total: number; answered: number; correct: number; remaining: number; deck_id?: number | null; deck_name?: string; kind?: string; deck_ids?: number[] }
-type Item = Progress & { meaning: string; practice_pending?: boolean }
+type Item = Progress & { meaning: string; practice_pending?: boolean; combo?: number }
 const activeStudies = ref<Progress[]>([])
 const reviewDeckIds = ref<number[]>([])
 const includeUnlearned = ref(false)
@@ -16,7 +22,8 @@ const reviewCounts = ref<Record<number, number>>({})
 const selectedReviewCount = computed(() => reviewDeckIds.value.reduce((sum, id) => sum + (reviewCounts.value[id] ?? 0), 0))
 const selectedUnlearnedCount = computed(() => decks.value.filter(deck => reviewDeckIds.value.includes(deck.id)).reduce((sum, deck) => sum + Math.max(0, deck.total - (deck.learned ?? 0)), 0))
 function deckProgress(id: number) { return activeStudies.value.find(progress => progress.deck_id === id || progress.deck_ids?.includes(id)) }
-type Content = { practice_pending?: boolean; practice?: boolean; spelling_correct?: boolean; word: string; meaning: string; example?: string; example_translation?: string; audio?: string; phonetic?: string; correct?: boolean; complete?: boolean; word_id?: number; definitions?: string[] }
+type Content = { practice_pending?: boolean; practice?: boolean; spelling_correct?: boolean; word: string; meaning: string; example?: string; example_translation?: string; audio?: string; phonetic?: string; correct?: boolean; complete?: boolean; word_id?: number; definitions?: string[]; combo?: number; combo_milestone?: ComboMilestone | null }
+type RoundReward = { settled: boolean; correct_count: number; best_combo: number; unit_points: number; base_points: number; combo_bonus: number; raw_points: number; daily_cap: number; earned_before: number; earned: number; capped: boolean; local_day: string; settled_at: number }
 type Summary = { attempts: number; correct: number; delayed_recall?: { attempts: number; correct: number; accuracy: number | null } }
 type ImportWord = { word: string; meaning: string; example?: string; example_translation?: string }
 type Preview = { items: ImportWord[]; duplicates: { word: string; indices: number[] }[] }
@@ -151,7 +158,56 @@ function studyEnter(event: KeyboardEvent) {
   if (answered.value) void continueStudy()
   else if (event.target === answerInput.value) void submit()
 }
-watch(session, clearCooldown, { flush: 'sync' })
+const currentCombo = ref(0)
+const comboTier = computed(() => getComboTier(currentCombo.value))
+const comboText = computed(() => formatComboText(currentCombo.value))
+const comboMilestone = ref<ComboMilestone | null>(null)
+const comboMilestoneKey = ref(0)
+const comboAudio = createComboAudioController()
+const comboSoundEnabled = ref(comboAudio.isEnabled())
+function toggleComboSound() {
+  comboSoundEnabled.value = !comboSoundEnabled.value
+  comboAudio.setEnabled(comboSoundEnabled.value)
+}
+function clearComboEffects() {
+  comboMilestone.value = null
+  comboAudio.cancel()
+}
+const rewardsState = ref<RewardsState | null>(null)
+const activeStudyTheme = ref<string | null>(null)
+const studyThemeClass = computed(() =>
+  activeStudyTheme.value && ['bow-tea-party', 'rainbow-meadow', 'muddy-boots', 'pixel-arena', 'island-ops', 'star-scouts'].includes(activeStudyTheme.value)
+    ? `study-theme-${activeStudyTheme.value}`
+    : '',
+)
+const homeBaseAvatar = computed(() => rewardsState.value?.loadout?.base_avatar ?? 'neutral')
+const homeCharacterSkin = computed(() => rewardsState.value?.loadout?.character_skin_id ?? null)
+const diamondBalance = computed(() => rewardsState.value?.balance ?? 0)
+const equippedTitleName = computed(() => {
+  const id = rewardsState.value?.loadout?.title_id
+  if (!id) return ''
+  return rewardsState.value?.catalog.find(entry => entry.id === id)?.name ?? ''
+})
+function applyRewardsState(state: RewardsState | null) {
+  rewardsState.value = state
+  activeStudyTheme.value = state?.loadout?.study_theme_id ?? null
+}
+async function refreshRewards() {
+  if (!user.value) return
+  try {
+    const data = await api<RewardsState>('/rewards')
+    if (data && typeof data === 'object' && 'loadout' in data) applyRewardsState(data)
+  } catch {
+    // Keep previous rewards state on transient refresh failure
+  }
+}
+async function openShop() {
+  await run(async () => {
+    await refreshRewards()
+    page.value = 'shop'
+  })
+}
+watch(session, () => { clearCooldown(); clearComboEffects(); currentCombo.value = 0 }, { flush: 'sync' })
 const editingExample = ref(false)
 const exampleDraft = ref('')
 const translationDraft = ref('')
@@ -204,13 +260,13 @@ async function exportDatabase() {
 }
 async function restoreDatabase() {
   if (busy.value || !canRestore.value) return
-  if (!confirm('确认覆盖整个数据库？当前所有账户、词库、学习记录将被备份替换，不会合并；所有人退出登录，必须使用备份内家长密码重新登录。此操作不可撤销，仅主机自动备份可回退。')) return
+  if (!confirm('确认覆盖整个数据库？当前所有账户、词库、学习记录，以及钻石余额、流水与装扮物品将被备份替换并回滚到备份时间，不会合并；所有人退出登录，必须使用备份内家长密码重新登录。此操作不可撤销，仅主机自动备份可回退。')) return
   await run(async () => {
     try {
       const result = await api<{ backup: string }>('/admin/database/restore', 'POST', restoreFile.value!, 'raw', {
         'X-Admin-Password': encodeURIComponent(restorePassword.value), 'X-Restore-Confirmation': 'OVERWRITE_ALL_DATA',
       })
-      clearAudio(); user.value = null; session.value = null; csrf = ''; username.value = ''; password.value = ''; childPassword.value = ''; resetPasswords.value = {}
+      clearComboEffects(); currentCombo.value = 0; applyRewardsState(null); clearAudio(); user.value = null; session.value = null; csrf = ''; username.value = ''; password.value = ''; childPassword.value = ''; resetPasswords.value = {}
       clearDatabaseForm(); decks.value = []; users.value = []; due.value = 0; item.value = null; content.value = null; summary.value = null; detail.value = null; wordDraft.value = null; history.value = null
       clearSheets(); importText.value = ''; driveUrl.value = ''; targetUser.value = ''; page.value = 'decks'
       notice.value = `整个数据库已覆盖恢复，所有人已退出登录。主机自动备份文件：${result.backup}。请使用备份内家长账号和密码登录。`
@@ -272,7 +328,7 @@ async function restorePersonalBackup() {
       const payload = { password: personalPassword.value, confirmation: 'OVERWRITE_MY_DATA', backup }
       if (new TextEncoder().encode(JSON.stringify(payload)).byteLength > 2 * 1024 * 1024) throw new Error('个人恢复请求不能超过 2 MiB（包括密码和确认信息）')
       const result = await api<{ backup: string }>('/account/backup/restore', 'POST', payload)
-      clearAudio(); session.value = null; item.value = null; detail.value = null; content.value = null; summary.value = null; wordDraft.value = null; history.value = null
+      clearComboEffects(); currentCombo.value = 0; clearAudio(); session.value = null; item.value = null; detail.value = null; content.value = null; summary.value = null; wordDraft.value = null; history.value = null
       password.value = ''; childPassword.value = ''; resetPasswords.value = {}; clearDatabaseForm(); clearPersonalForm()
       clearSheets(); importText.value = ''; driveUrl.value = ''; targetUser.value = ''; decks.value = []; due.value = 0; page.value = 'decks'
       notice.value = `个人学习数据已覆盖恢复。账户名和密码未改变。主机自动备份文件：${result.backup}（backups/）。`
@@ -295,8 +351,8 @@ async function api<T>(path: string, method = 'GET', body?: unknown, mode?: 'raw'
   const data = await response.json().catch(() => null)
   if (data?.csrf_token) csrf = data.csrf_token
   if (!response.ok) {
-    if (response.status === 401) { user.value = null; session.value = null }
-    throw new Error(data ? errorMessage(data.detail ?? data) : `请求失败（${response.status}）`)
+    if (response.status === 401) { user.value = null; session.value = null; applyRewardsState(null) }
+    throw Object.assign(new Error(data ? errorMessage(data.detail ?? data) : `请求失败（${response.status}）`), { status: response.status, data })
   }
   return data as T
 }
@@ -321,11 +377,11 @@ async function login() {
   await run(async () => {
     const result = await api<User & { user?: User }>('/auth/login', 'POST', { username: username.value, password: password.value })
     user.value = result.user ?? (result.id ? result : await api<User>('/auth/me'))
-    password.value = ''; await refresh()
+    password.value = ''; await refresh(); void refreshRewards()
   })
 }
 async function logout() {
-  await run(async () => { await api('/auth/logout', 'POST'); user.value = null; csrf = ''; session.value = null; page.value = 'decks'; content.value = null; summary.value = null; detail.value = null; wordDraft.value = null; history.value = null; clearSheets(); importText.value = ''; driveUrl.value = ''; targetUser.value = '' })
+  await run(async () => { await api('/auth/logout', 'POST'); clearComboEffects(); currentCombo.value = 0; applyRewardsState(null); user.value = null; csrf = ''; session.value = null; page.value = 'decks'; content.value = null; summary.value = null; detail.value = null; wordDraft.value = null; history.value = null; clearSheets(); importText.value = ''; driveUrl.value = ''; targetUser.value = '' })
 }
 async function openSpeech() {
   await run(async () => {
@@ -496,7 +552,7 @@ async function changeWord(word: ManagedWord, reset: boolean) {
 async function showHistory(word: ManagedWord) {
   await run(async () => { history.value = await api<History>(`/words/${word.id}/history`); historyWord.value = word.word })
 }
-type RoundReport = { round_number: number; correct: number; wrong: number; unanswered: number; words: { word_id: number; word: string; meaning: string; correct: boolean | number | null; evaluation: string; stage: number; due_at: number | null; needs_retry?: boolean; next_round_probability: number }[] }
+type RoundReport = { round_number: number; correct: number; wrong: number; unanswered: number; reward?: RoundReward | null; words: { word_id: number; word: string; meaning: string; correct: boolean | number | null; evaluation: string; stage: number; due_at: number | null; needs_retry?: boolean; next_round_probability: number }[] }
 const report = ref<RoundReport | null>(null)
 const reportWords = computed(() => [...(report.value?.words ?? [])].sort((a, b) => {
   const rank = (word: RoundReport['words'][number]) => word.correct === null ? 1 : word.correct ? 2 : 0
@@ -505,24 +561,33 @@ const reportWords = computed(() => [...(report.value?.words ?? [])].sort((a, b) 
 const pendingReport = ref<number | null>(null)
 async function loadNext() {
   clearCooldown()
+  comboAudio.cancel()
   clearAudio()
   if (pendingReport.value !== null) {
     additionalDueCount.value = (await api<{ additional_due_count?: number }>(`/study/${session.value}/next`)).additional_due_count ?? 0
     report.value = await api<RoundReport>(`/study/${session.value}/rounds/${pendingReport.value}`)
     pendingReport.value = null
+    currentCombo.value = 0
+    void refreshRewards()
     return
   }
   report.value = null
   const data = await api<{ complete: boolean; item?: Item; summary?: Summary; additional_due_count?: number }>(`/study/${session.value}/next`)
   additionalDueCount.value = data.additional_due_count ?? 0
   item.value = data.item ?? null; summary.value = data.complete ? (data.summary ?? { attempts: 0, correct: 0 }) : null
+  currentCombo.value = !data.complete && typeof data.item?.combo === 'number' && data.item.combo > 0 ? data.item.combo : 0
   content.value = null; answer.value = ''; spellingDiff.value = []; answered.value = false; editingExample.value = false
-  if (data.complete) await refresh()
+  if (data.complete) {
+    await refresh()
+    void refreshRewards()
+  }
   await nextTick(); resetFluency()
 }
 async function showPreviousReport(progress: Progress) {
   if (progress.round_number < 2) return
   await run(async () => {
+    clearComboEffects()
+    currentCombo.value = 0
     session.value = progress.id
     additionalDueCount.value = (await api<{ additional_due_count?: number }>(`/study/${session.value}/next`)).additional_due_count ?? 0
     report.value = await api<RoundReport>(`/study/${session.value}/rounds/${progress.round_number - 1}`)
@@ -544,13 +609,6 @@ async function start(deck?: Deck) {
     session.value = data.id; summary.value = null; item.value = null; content.value = null; await loadNext()
   })
 }
-async function reveal() {
-  fluent = false
-  await run(async () => {
-    content.value = await api<Content>(`/study/${session.value}/items/${item.value?.id}/reveal`, 'POST')
-    void speak(content.value.word, content.value.audio, content.value.word_id)
-  })
-}
 async function submit(skip = false) {
   if (answered.value || !item.value || (!skip && !answer.value.trim())) return
   const fast = fluent && inputCount > 0 && performance.now() - lastInputAt < 1000 && !skip && !content.value
@@ -559,8 +617,17 @@ async function submit(skip = false) {
     const result = await api<Content & { round_finished?: boolean; round_number?: number }>(`/study/${session.value}/items/${item.value?.id}/answer`, 'POST', { answer: submitted.trim(), skip, practice: !!item.value?.practice_pending, effort: effortHard.value || (inputSignalValid && corrections >= 3) ? 'hard' : 'normal' })
     spellingDiff.value = !skip && result.spelling_correct === false ? answerDiff(submitted, result.word) : []
     content.value = result
+    if (typeof result.combo === 'number') currentCombo.value = Math.max(0, result.combo)
+    else if (!result.correct && !result.practice) currentCombo.value = 0
     if (result.round_finished) pendingReport.value = result.round_number!
     answered.value = true
+    const feedbackToken = comboAudio.beginFeedback()
+    const milestone = result.practice ? null : parseComboMilestone(result.combo_milestone)
+    if (milestone) {
+      comboMilestone.value = milestone
+      comboMilestoneKey.value++
+      comboAudio.queueMilestone(milestone, feedbackToken)
+    }
     startCooldown(result.correct && !result.practice ? (fast ? 1 : 2) : result.practice && result.spelling_correct ? 2 : 3)
     void speak(result.word, result.audio, result.word_id)
   })
@@ -604,6 +671,10 @@ let audioTimer: ReturnType<typeof setTimeout> | undefined
 let audioUrl: string | null = null
 let audioVersion = 0
 const audioBusy = ref(false)
+watch(audioBusy, busyNow => {
+  if (busyNow) comboAudio.onSpeechStart()
+  else comboAudio.onSpeechEnd()
+}, { flush: 'sync' })
 let studyAudio: { wordId: number; blob: Blob } | null = null
 function clearAudio(keepCache = false) {
   audioVersion++
@@ -689,24 +760,27 @@ async function speak(text: string, audio?: string, wordId?: number, kind: 'word'
     failed(cause)
   }
 }
-watch(page, () => clearAudio(), { flush: 'sync' })
+watch(page, () => { clearComboEffects(); clearAudio() }, { flush: 'sync' })
 async function leaveStudy() {
   clearCooldown()
+  clearComboEffects()
   clearAudio()
   await run(async () => {
     await refresh()
+    void refreshRewards()
+    currentCombo.value = 0
     session.value = null; item.value = null; content.value = null; summary.value = null; report.value = null; pendingReport.value = null; additionalDueCount.value = 0
   })
 }
 onUnmounted(() => {
   window.removeEventListener('keydown', studyEnter)
   window.removeEventListener('blur', invalidateInputSignal)
-  clearCooldown(); clearAudio()
+  clearCooldown(); clearComboEffects(); clearAudio()
 })
 onMounted(async () => {
   window.addEventListener('keydown', studyEnter)
   window.addEventListener('blur', invalidateInputSignal)
-  try { user.value = await api<User>('/auth/me'); await refresh() }
+  try { user.value = await api<User>('/auth/me'); await refresh(); void refreshRewards() }
   catch (cause) { if (user.value) error.value = cause instanceof Error ? cause.message : '加载失败' }
   finally { ready.value = true }
 })
@@ -750,13 +824,41 @@ onMounted(async () => {
       </form>
     </main>
     <main v-else-if="session" class="study-layout">
-      <div class="section-heading"><button class="text-button" :disabled="busy" @click="leaveStudy">← 返回词库</button><span class="muted">{{ summary ? '本轮完成' : `第 ${item?.round_number ?? 1} 轮 · 已完成 ${item?.answered ?? 0}/${item?.total ?? '…'} · 剩余 ${item?.remaining ?? '…'} 词` }}</span></div>
-      <progress v-if="item && !report && !summary" :value="item.answered" :max="item.total || 1" aria-label="本轮进度"></progress>
+      <ComboEffects :milestone="comboMilestone" :trigger-key="comboMilestoneKey" @done="comboMilestone = null" />
+      <div class="section-heading">
+        <button class="text-button" :disabled="busy" @click="leaveStudy">← 返回词库</button>
+        <div class="study-header-tools">
+          <span class="muted">{{ summary ? '本轮完成' : `第 ${item?.round_number ?? 1} 轮 · 已完成 ${item?.answered ?? 0}/${item?.total ?? '…'} · 剩余 ${item?.remaining ?? '…'} 词` }}</span>
+          <button v-if="item && !report && !summary" type="button" class="combo-sound-toggle" :aria-pressed="comboSoundEnabled" :title="comboSoundEnabled ? '关闭连击提示音' : '开启连击提示音（仅本设备生效）'" @click="toggleComboSound">{{ comboSoundEnabled ? '音效：开' : '音效：关' }}</button>
+        </div>
+      </div>
+      <div v-if="item && !report && !summary" class="study-progress-row">
+        <progress class="study-progress" :class="`combo-tier-${comboTier}`" :data-combo-tier="comboTier" :value="item.answered" :max="item.total || 1" aria-label="本轮进度"></progress>
+        <div class="combo-slot" :class="`combo-tier-${comboTier}`" :data-combo="currentCombo">
+          <template v-if="currentCombo > 0"><strong class="combo-count">{{ comboText }}</strong><span class="combo-encourage">继续答题</span></template>
+        </div>
+      </div>
       <details class="fine"><summary>每次提交自动保存，返回后可继续</summary>不限题量，今天练多少由你决定。输入速度不直接决定对错；反复修改会建议额外巩固，也可主动勾选回忆吃力。每词至多增加一次流畅巩固，不因打字慢无限循环。</details>
       <p v-if="additionalDueCount" class="fine" role="status">所选词库另有 {{ additionalDueCount }} 个词现已建议复习，未加入本次固定队列；完成后可重新发起复习。</p>
-      <section v-if="report" class="panel"><h1>第 {{ report.round_number }} 轮报告</h1><p>正确 {{ report.correct }} · 错误 {{ report.wrong }} · 未答 {{ report.unanswered }}（不计分）</p><p class="fine">答对与流畅度分开记录；即时巩固不代表长期掌握。下轮包含错词、有限吃力巩固及范围内按 FSRS 到期的词；以前答对的词也可能因时间流逝重新出现。</p><div class="table-scroll"><table><caption class="sr-only">本轮单词结果，错词优先</caption><thead><tr><th scope="col">单词</th><th scope="col">释义</th><th scope="col">结果</th><th scope="col">下轮再练</th><th scope="col">记忆阶段</th></tr></thead><tbody><tr v-for="word in reportWords" :key="word.word_id" :class="{ 'report-wrong': word.correct !== null && !word.correct }"><th scope="row" lang="en">{{ word.word }}</th><td>{{ word.meaning }}</td><td>{{ word.evaluation }}</td><td>{{ (word.needs_retry ?? word.next_round_probability === 100) ? '是' : '否' }}</td><td>{{ word.stage < 0 ? '未学' : word.stage }}</td></tr></tbody></table></div><button :disabled="busy" @click="run(loadNext)">继续</button></section>
+      <section v-if="report" class="panel"><h1>第 {{ report.round_number }} 轮报告</h1><p>正确 {{ report.correct }} · 错误 {{ report.wrong }} · 未答 {{ report.unanswered }}（不计分）</p>
+        <section v-if="report.reward" class="reward-breakdown" aria-label="本轮钻石奖励明细">
+          <div class="reward-breakdown-header">
+            <span class="reward-breakdown-title">本轮钻石奖励</span>
+            <span class="fine">独立答对 {{ report.reward.correct_count }} 题（{{ report.reward.unit_points }} 钻/题）· 本轮最高连击 {{ report.reward.best_combo }}</span>
+          </div>
+          <div class="reward-formula">
+            <div class="reward-part"><span class="reward-part-label">独立答对奖励</span><strong class="reward-part-value">+{{ report.reward.base_points }} 钻</strong></div>
+            <span class="reward-operator" aria-hidden="true">+</span>
+            <div class="reward-part"><span class="reward-part-label">连击奖励</span><strong class="reward-part-value">+{{ report.reward.combo_bonus }} 钻</strong></div>
+            <span class="reward-operator" aria-hidden="true">=</span>
+            <div class="reward-part reward-part-total"><span class="reward-part-label">实际到账</span><strong class="reward-part-value">+{{ report.reward.earned }} 钻</strong></div>
+          </div>
+          <p v-if="report.reward.capped" class="reward-cap-note" role="status">已达到今日奖励上限（{{ report.reward.daily_cap }} 钻/日，本轮前已获 {{ report.reward.earned_before }} 钻，本轮实际到账 {{ report.reward.earned }} 钻），仍可继续学习。</p>
+          <p class="fine">本轮连击加成按完成轮次时的最高连击结算，错题巩固不扣已赚钻石。</p>
+        </section>
+        <p class="fine">答对与流畅度分开记录；即时巩固不代表长期掌握。下轮包含错词、有限吃力巩固及范围内按 FSRS 到期的词；以前答对的词也可能因时间流逝重新出现。</p><div class="table-scroll"><table><caption class="sr-only">本轮单词结果，错词优先</caption><thead><tr><th scope="col">单词</th><th scope="col">释义</th><th scope="col">结果</th><th scope="col">下轮再练</th><th scope="col">记忆阶段</th></tr></thead><tbody><tr v-for="word in reportWords" :key="word.word_id" :class="{ 'report-wrong': word.correct !== null && !word.correct }"><th scope="row" lang="en">{{ word.word }}</th><td>{{ word.meaning }}</td><td>{{ word.evaluation }}</td><td>{{ (word.needs_retry ?? word.next_round_probability === 100) ? '是' : '否' }}</td><td>{{ word.stage < 0 ? '未学' : word.stage }}</td></tr></tbody></table></div><button :disabled="busy" @click="run(loadNext)">继续</button></section>
       <section v-else-if="summary" class="panel result-panel"><span class="result-mark">✓</span><p class="eyebrow">每次回忆，都算进步</p><h1>这一轮，完成了！</h1><div class="result-stats"><div><strong>{{ summary.attempts }}</strong><span>回答次数</span></div><div><strong>{{ summary.correct }}</strong><span>正确次数</span></div><div><strong>{{ summary.attempts ? Math.round(summary.correct / summary.attempts * 100) : 0 }}%</strong><span>本次作答正确率</span></div></div><p v-if="summary.delayed_recall" class="fine">间隔回忆：{{ summary.delayed_recall.correct }}/{{ summary.delayed_recall.attempts }} 次独立答对；不含即时重输，不能等同于永久掌握。</p><p class="muted">本次练习已过关，不代表永久掌握。建议时间会按真实间隔与答题表现更新；之后可继续词库学习，或选择多个词库综合复习。</p><button class="primary" :disabled="busy" @click="leaveStudy">回到词库</button></section>
-      <section v-else-if="item" class="panel study-panel">
+      <section v-else-if="item" class="panel study-panel" :class="studyThemeClass">
         <p class="eyebrow">看中文 · 回忆英文</p><h1 class="meaning">{{ item.meaning }}</h1>
         <form @submit.prevent="submit()">
           <div v-if="spellingDiff.length" aria-live="polite">
@@ -764,20 +866,35 @@ onMounted(async () => {
             <p class="fine">下划线：漏写；中划线：错拼或多打；∧：漏空格；␣：多打的空格。</p>
           </div>
           <template v-else><label class="sr-only" for="answer">输入英文单词</label><input id="answer" ref="answerInput" v-model="answer" @beforeinput="beforeInput" @input="nativeInput" @paste="invalidateInputSignal" @copy.prevent @cut.prevent @drop="invalidateInputSignal" class="answer-input" lang="en" autocomplete="off" autocapitalize="none" :spellcheck="false" :disabled="busy || answered" placeholder="在这里输入英文" /></template>
-          <label class="fine review-choice"><input v-model="effortHard" type="checkbox" :disabled="busy || answered || !!item.practice_pending" />这次回忆吃力，想再巩固一次（不影响拼写判分）</label><div class="study-actions"><button type="button" class="secondary" :disabled="busy || answered || !!content" @click="reveal">揭示答案</button><button type="button" class="secondary" :disabled="busy || answered" @click="submit(true)">不会，记一下</button><button class="primary" :disabled="busy || answered || !answer.trim()">提交答案</button></div></form>
+          <label class="fine review-choice"><input v-model="effortHard" type="checkbox" :disabled="busy || answered || !!item.practice_pending" />这次回忆吃力，想再巩固一次（不影响拼写判分）</label><div class="study-actions"><button type="button" class="secondary" :disabled="busy || answered" @click="submit(true)">不会，记一下</button><button class="primary" :disabled="busy || answered || !answer.trim()">提交答案</button></div></form>
         <div v-if="content" class="answer-card" aria-live="polite"><p v-if="answered" :class="['answer-status', content.correct ? 'correct' : 'incorrect']">{{ content.practice && content.spelling_correct ? '巩固拼写正确；首次成绩不变。' : content.correct ? '回答正确，记得不错！' : '还没记牢，继续后重输同一个词。' }}</p><div class="word-line">
           <div class="answer-heading"><button type="button" class="audio-button answer-speaker" aria-label="播放答案发音" :title="audioBusy ? '正在加载或播放，请稍等' : '播放答案发音'" :disabled="audioBusy" @click="speak(content.word, content.audio, content.word_id)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" /></svg></button>
           <h2 class="answer-word" lang="en">{{ content.word }}</h2></div>
-          <span class="muted">{{ content.phonetic }}</span></div><p>{{ content.meaning }}</p><ul v-if="content.definitions?.length" lang="en"><li v-for="definition in content.definitions.slice(0, 5)" :key="definition">{{ definition }}</li></ul><template v-if="content.example"><div class="example-line"><p lang="en">{{ content.example }}</p><button class="text-button" :disabled="audioBusy" @click="speak(content.example!, undefined, content.word_id, 'example')">朗读例句</button></div><p class="muted">{{ content.example_translation }}</p></template><p v-else class="muted">暂无例句，可查词补全或手工添加。</p><div v-if="content.word_id" class="content-tools"><button class="secondary" :disabled="busy || editingExample" @click="enrich">查词补全</button><button class="text-button" :disabled="busy" @click="editExample">编辑例句与译文</button></div><form v-if="editingExample" class="example-editor" @submit.prevent="saveExample"><label>完整英文例句<textarea v-model="exampleDraft" lang="en" required maxlength="2000" rows="3" placeholder="填写完整英文句子"></textarea></label><label>完整中文译文<textarea v-model="translationDraft" required maxlength="2000" rows="3" placeholder="填写对应中文译文"></textarea></label><div class="content-tools"><button class="primary" :disabled="busy">保存例句与译文</button><button type="button" class="text-button" :disabled="busy" @click="editingExample = false">取消</button></div></form><p v-if="!answered" class="fine">看过答案也没关系，输入一遍加深印象，或选择“不会”。</p><button v-if="answered" ref="continueButton" class="primary wide" :disabled="busy || cooldownSeconds > 0" @click="continueStudy">{{ busy ? '正在加载…' : cooldownSeconds > 0 ? `继续（${cooldownSeconds}秒）` : '继续 →' }}</button></div>
+          <span class="muted">{{ content.phonetic }}</span></div><p>{{ content.meaning }}</p><ul v-if="content.definitions?.length" lang="en"><li v-for="definition in content.definitions.slice(0, 5)" :key="definition">{{ definition }}</li></ul><template v-if="content.example"><div class="example-line"><p lang="en">{{ content.example }}</p><button class="text-button" :disabled="audioBusy" @click="speak(content.example!, undefined, content.word_id, 'example')">朗读例句</button></div><p class="muted">{{ content.example_translation }}</p></template><p v-else class="muted">暂无例句，可查词补全或手工添加。</p><div v-if="content.word_id" class="content-tools"><button class="secondary" :disabled="busy || editingExample" @click="enrich">查词补全</button><button class="text-button" :disabled="busy" @click="editExample">编辑例句与译文</button></div><form v-if="editingExample" class="example-editor" @submit.prevent="saveExample"><label>完整英文例句<textarea v-model="exampleDraft" lang="en" required maxlength="2000" rows="3" placeholder="填写完整英文句子"></textarea></label><label>完整中文译文<textarea v-model="translationDraft" required maxlength="2000" rows="3" placeholder="填写对应中文译文"></textarea></label><div class="content-tools"><button class="primary" :disabled="busy">保存例句与译文</button><button type="button" class="text-button" :disabled="busy" @click="editingExample = false">取消</button></div></form><button v-if="answered" ref="continueButton" class="primary wide" :disabled="busy || cooldownSeconds > 0" @click="continueStudy">{{ busy ? '正在加载…' : cooldownSeconds > 0 ? `继续（${cooldownSeconds}秒）` : '继续 →' }}</button></div>
         <div v-if="!answered" class="keyboard-wrap"><button class="text-button keyboard-toggle" :aria-expanded="keyboard" @click="keyboard = !keyboard">{{ keyboard ? '收起软键盘' : '展开软键盘' }}</button><div v-if="keyboard" class="keyboard" aria-label="英文软键盘"><div v-for="row in rows" :key="row" class="keyboard-row"><button v-for="letter in row" :key="letter" :disabled="busy" @mousedown.prevent @click="key(letter)">{{ letter }}</button></div><div class="keyboard-row"><button :disabled="busy" @mousedown.prevent @click="key('-')">-</button><button :disabled="busy" @mousedown.prevent @click="key('\'')">'</button><button aria-label="英文逗号" :disabled="busy" @mousedown.prevent @click="key(',')">,</button><button class="space-key" :disabled="busy" @mousedown.prevent @click="key(' ')">空格</button><button class="delete-key" aria-label="删除一个字符" :disabled="busy" @mousedown.prevent @click="key('Backspace')">⌫</button></div></div></div>
       </section>
       <section v-else class="panel"><p>学习内容暂未载入。</p><button class="primary" :disabled="busy" @click="run(loadNext)">重新加载</button></section>
     </main>
     <main v-else class="dashboard">
-      <nav class="tabs" aria-label="主要导航"><button :class="{ active: page === 'decks' }" @click="page = 'decks'">我的词库</button><button :class="{ active: page === 'overall-statistics' }" @click="page = 'overall-statistics'">总体统计</button><button :class="{ active: page === 'import' }" @click="page = 'import'">导入词库</button><button :disabled="busy" :class="{ active: page === 'backup' }" @click="page = 'backup'">个人备份</button><button v-if="isParent" :class="{ active: page === 'family' }" @click="page = 'family'">家庭管理</button><button v-if="isParent" :disabled="busy" :class="{ active: page === 'speech' }" @click="openSpeech">云端朗读</button></nav>
+      <nav class="tabs" aria-label="主要导航"><button :class="{ active: page === 'decks' }" @click="page = 'decks'">我的词库</button><button :disabled="busy" :class="{ active: page === 'shop' }" @click="openShop">装扮屋</button><button :class="{ active: page === 'overall-statistics' }" @click="page = 'overall-statistics'">总体统计</button><button :class="{ active: page === 'import' }" @click="page = 'import'">导入词库</button><button :disabled="busy" :class="{ active: page === 'backup' }" @click="page = 'backup'">个人备份</button><button v-if="isParent" :class="{ active: page === 'family' }" @click="page = 'family'">家庭管理</button><button v-if="isParent" :disabled="busy" :class="{ active: page === 'speech' }" @click="openSpeech">云端朗读</button></nav>
       <template v-if="page === 'decks'">
         <section v-for="progress in activeStudies" :key="progress.id" class="panel" aria-label="已保存的学习进度"><h2>{{ progress.deck_name || '跨词库综合复习' }} · 第 {{ progress.round_number }} 轮</h2><p>本轮已提交 {{ progress.answered }}/{{ progress.total }} 词，剩余 {{ progress.remaining }} 词（待巩固题仍需重输）。{{ progress.round_number > 1 ? '本轮包含错词、额外巩固及范围内按 FSRS 到期的词。' : '本轮覆盖本次学习的全部单词。' }}</p><p class="fine">每次提交自动保存，返回不会结算本轮，可分几天完成；提示、不会与答错不算独立回忆成功。</p><button :disabled="busy" @click="resumeStudy(progress)">继续学习</button><button v-if="progress.round_number > 1" :disabled="busy" @click="showPreviousReport(progress)">查看上一轮报告</button></section>
-        <section class="welcome"><h1>你好，{{ user.username }}！</h1><div class="today-date">{{ new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) }}</div></section>
+        <section class="welcome">
+          <div class="home-welcome-profile">
+            <RewardAvatar :base-avatar="homeBaseAvatar" :skin-id="homeCharacterSkin" size="md" />
+            <div class="home-welcome-text">
+              <div class="home-welcome-heading">
+                <h1>你好，{{ user.username }}！</h1>
+                <span v-if="equippedTitleName" class="reward-title-pill">{{ equippedTitleName }}</span>
+              </div>
+              <div class="home-reward-actions">
+                <span class="home-diamond-pill" aria-label="当前钻石余额"><span class="shop-diamond-icon" aria-hidden="true">◆</span>{{ diamondBalance }} 钻</span>
+                <button type="button" class="secondary" :disabled="busy" @click="openShop">装扮屋</button>
+              </div>
+            </div>
+          </div>
+          <div class="today-date">{{ new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) }}</div>
+        </section>
         <section v-if="decks.length" class="panel review-panel">
           <div class="review-banner">
             <img src="./reader.svg" alt="" width="156" height="104">
@@ -809,6 +926,7 @@ onMounted(async () => {
         </div>
         <section v-else class="panel empty"><h3>第一本词库，从这里开始</h3><p class="muted">导入一份 JSON 单词表，开启你的记忆旅程。</p><button class="primary" @click="page = 'import'">导入词库</button></section>
       </template>
+      <DressupShop v-else-if="page === 'shop'" :request="api" :rewards="rewardsState" :username="user.username" @updated="applyRewardsState" @back="page = 'decks'" />
       <StatisticsPanel v-else-if="page === 'overall-statistics'" :load="api" :decks="decks" />
       <section v-else-if="page === 'speech' && isParent && speechSettings" class="panel speech-panel" aria-labelledby="speech-heading">
         <h1 id="speech-heading">云端朗读设置</h1>
@@ -919,11 +1037,12 @@ onMounted(async () => {
         </div><p v-else>词库为空。仍可改名、导出或删除。</p>
       </section>
       <template v-else-if="page === 'family' && isParent"><div class="section-heading"><div><p class="eyebrow">陪伴成长</p><h1>家庭管理</h1></div></div><section class="panel"><h2>创建孩子账号</h2><form class="child-form" @submit.prevent="createChild"><label>用户名<input v-model="childName" :disabled="busy" autocomplete="off" required maxlength="150" placeholder="孩子的用户名" /></label><label>初始密码<input v-model="childPassword" :disabled="busy" autocomplete="new-password" type="password" required placeholder="设置初始密码" /></label><button class="primary" :disabled="busy">创建账号</button></form></section><section class="panel family-list"><h2>孩子与账号</h2><p class="fine">重置密码后，请将新密码告知孩子。停用不会删除学习记录。</p><div v-for="child in users.filter(u => u.id !== user?.id)" :key="child.id" class="child-row"><div class="child-info"><strong>{{ child.username }}</strong><span :class="['badge', { inactive: (child.is_active === false || child.is_active === 0) }]">{{ (child.is_active === false || child.is_active === 0) ? '已停用' : '正常' }}</span></div><form class="reset-form" @submit.prevent="updateChild(child, true)"><label class="sr-only" :for="`password-${child.id}`">{{ child.username }} 的新密码</label><input :id="`password-${child.id}`" v-model="resetPasswords[child.id]" :disabled="busy" type="password" autocomplete="new-password" required placeholder="输入新密码" /><button class="secondary" :disabled="busy">重置密码</button></form><button class="text-button" :class="{ danger: child.is_active !== false && child.is_active !== 0 }" :disabled="busy" @click="updateChild(child, false)">{{ (child.is_active === false || child.is_active === 0) ? '启用账号' : '停用账号' }}</button></div><p v-if="!users.some(u => u.id !== user?.id)" class="muted">还没有孩子账号，在上方创建第一个。</p></section>
+        <AdminRewardsPanel :request="api" @changed="refreshRewards" />
         <section class="panel database-panel" aria-labelledby="database-heading">
           <h2 id="database-heading">整个数据库备份与覆盖恢复</h2>
-          <p>备份包含所有账户、词库、学习记录及密码哈希等敏感数据。请妥善保管，不要分享。</p>
+          <p>备份包含所有账户、词库、学习记录、钻石与装扮数据及密码哈希等敏感数据。请妥善保管，不要分享。</p>
           <form @submit.prevent="exportDatabase"><fieldset :disabled="busy" class="database-fields"><legend>下载整个数据库</legend><label>再次输入当前管理员密码<input v-model="exportPassword" type="password" autocomplete="current-password" required /></label><button class="secondary" :disabled="busy || !exportPassword">下载 SQLite 备份</button></fieldset></form>
-          <div class="database-warning" role="alert"><strong>危险：覆盖整个数据库，不是合并！</strong><p>当前所有账户、词库、学习记录都会被备份内容替换，不会合并。所有人都会退出登录，恢复后必须使用备份内家长账号和密码登录。</p><p>网页无法撤销此操作；仅主机上的恢复前自动备份可用于回退。</p></div>
+          <div class="database-warning" role="alert"><strong>危险：覆盖整个数据库，不是合并！</strong><p>当前所有账户、词库、学习记录，以及钻石余额、流水与装扮物品都会被备份内容替换并回滚到备份时间，不会合并。所有人都会退出登录，恢复后必须使用备份内家长账号和密码登录。</p><p>网页无法撤销此操作；仅主机上的恢复前自动备份可用于回退。</p></div>
           <form @submit.prevent="restoreDatabase"><fieldset :disabled="busy" class="database-fields"><legend>覆盖恢复整个数据库</legend>
             <label>选择 SQLite 备份（.sqlite3 / .db，最大 50 MiB）<input ref="restoreInput" type="file" accept=".sqlite3,.db" required @change="selectRestoreFile" /></label>
             <p v-if="restoreFile" class="fine">已选择：{{ restoreFile.name }}</p>

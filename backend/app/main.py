@@ -23,7 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import speech
 from .db import ROOT, connect, initialize
-from .study import add_round, content, current_item, finish_round, normalize, submit
+from .rewards import get_round_reward, new_session_reward_fields, register as register_rewards, round_combo_stats
+from .study import add_round, content, current_item, normalize, submit
 
 hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash(secrets.token_urlsafe(24))
@@ -411,8 +412,9 @@ def start_study(account: dict, deck_id: int | None = None, deck_ids: list[int] |
                 (*selected, now, include_unlearned)).fetchall()
             if not rows:
                 raise HTTPException(409, '没有待学习单词，请等待复习到期')
-            sid = db.execute('''INSERT INTO study_sessions(user_id,deck_id,kind,scope_deck_ids)
-                VALUES(?,NULL,'review',?)''', (account['id'], json.dumps(selected))).lastrowid
+            run_id, generation = new_session_reward_fields(db)
+            sid = db.execute('''INSERT INTO study_sessions(user_id,deck_id,kind,scope_deck_ids,reward_run_id,reward_generation)
+                VALUES(?,NULL,'review',?,?,?)''', (account['id'], json.dumps(selected), run_id, generation)).lastrowid
             add_round(db, sid, 1, [row['id'] for row in rows])
             sessions = {s['id']: s for s in active_sessions(db, account['id'])}
             return {'id': sid, 'sessions': [sessions[sid]]}
@@ -428,9 +430,10 @@ def start_study(account: dict, deck_id: int | None = None, deck_ids: list[int] |
                 AND {AVAILABLE_WORD} ORDER BY w.id''', params).fetchall()
             if not rows:
                 continue
-            sid = db.execute('INSERT INTO study_sessions(user_id,deck_id,kind) VALUES(?,?,?)',
-                             (account['id'], did, 'new' if deck_id is not None else 'review')).lastrowid
-            db.execute('UPDATE study_sessions SET scope_deck_ids=? WHERE id=?', (json.dumps([did]), sid))
+            run_id, generation = new_session_reward_fields(db)
+            sid = db.execute('''INSERT INTO study_sessions(user_id,deck_id,kind,scope_deck_ids,reward_run_id,reward_generation)
+                VALUES(?,?,?,?,?,?)''', (account['id'], did, 'new' if deck_id is not None else 'review',
+                                         json.dumps([did]), run_id, generation)).lastrowid
             add_round(db, sid, 1, [row['id'] for row in rows])
             if deck_id is not None:
                 db.execute('UPDATE decks SET started_at=COALESCE(started_at,?) WHERE id=?', (now, did))
@@ -500,9 +503,10 @@ def next_question(sid: int, account=Depends(user)):
             summary = dict(row) | {'delayed_recall': dict(delayed) | {
                 'accuracy': delayed['correct'] / delayed['attempts'] if delayed['attempts'] else None}}
             return {'complete': True, 'summary': summary, 'additional_due_count': additional}
+        combo, _, _ = round_combo_stats(db, sid, session['round_number'])
         return {'complete': False, 'additional_due_count': additional, 'item': {'id': item['id'], 'meaning': item['meaning'],
                 'round_number': session['round_number'], 'practice_pending': bool(item['practice_pending']),
-                **round_progress(db, sid, session['round_number'])}}
+                'combo': combo, **round_progress(db, sid, session['round_number'])}}
 
 
 @app.get('/api/study/{sid}/rounds/{number}')
@@ -519,30 +523,12 @@ def round_report(sid: int, number: int, account=Depends(user)):
                               'next_round_probability': 100 if row['needs_retry'] else 0,
                              'evaluation': '独立答对' if row['correct'] == 1 else ('未答，不计分' if row['correct'] is None else '未独立答对')}
                  for row in rows]
+        reward = get_round_reward(db, session, number)
         return {'round_number': number, 'total': len(words),
                 'correct': sum(row['correct'] == 1 for row in rows),
                 'wrong': sum(row['correct'] == 0 for row in rows),
-                'unanswered': sum(row['correct'] is None for row in rows), 'words': words}
-
-
-class RoundAction(InputModel):
-    round_number: int = Field(ge=1)
-    action: str
-
-
-@app.post('/api/study/{sid}/round-action')
-def round_action(sid: int, data: RoundAction, account=Depends(user)):
-    with connect() as db:
-        db.execute('BEGIN IMMEDIATE')
-        session = owned_session(db, sid, account)
-        if data.action != 'finish':
-            raise HTTPException(422, '不支持的轮次操作')
-        if session['status'] != 'active' or session['round_number'] != data.round_number:
-            raise HTTPException(409, '轮次已变化，请刷新')
-        if db.execute('''SELECT 1 FROM attempts a JOIN study_items i ON i.id=a.item_id
-            WHERE i.session_id=? AND i.round_number=?''', (sid, data.round_number)).fetchone():
-            finish_round(db, session, time.time())
-        return {'ok': True}
+                'unanswered': sum(row['correct'] is None for row in rows), 'words': words,
+                'reward': reward}
 
 
 class Answer(InputModel):
@@ -715,6 +701,8 @@ register_database_admin(app, parent, hasher)
 from .user_backup import register as register_user_backup
 register_user_backup(app, user, hasher)
 
+register_rewards(app, user, parent)
+
 
 class PreviewData(InputModel):
     items: list = Field(min_length=1, max_length=5000)
@@ -757,6 +745,11 @@ async def preview_drive(data: DriveData, account=Depends(user)):
 @app.get('/api/health')
 def health():
     return {'ok': True}
+
+
+@app.api_route('/api/{path:path}', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'], include_in_schema=False)
+def api_not_found(path: str):
+    raise HTTPException(404, '资源不存在')
 
 
 DIST = ROOT / 'frontend' / 'dist'

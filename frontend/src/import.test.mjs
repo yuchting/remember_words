@@ -5,6 +5,7 @@ import ts from 'typescript'
 // 运行 App 原有逻辑；只替换挂载钩子，避免访问真实会话或数据库。
 const moduleUrl = code => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString('base64')}`
 const utils = moduleUrl(await readFile(new URL('./utils.ts', import.meta.url), 'utf8'))
+const comboAudio = moduleUrl(await readFile(new URL('./comboAudio.ts', import.meta.url), 'utf8'))
 const app = await readFile(new URL('./App.vue', import.meta.url), 'utf8')
 const script = app.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace('import.meta.env.BASE_URL', "'/words/'")
@@ -13,7 +14,8 @@ const script = app.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace('onUnmounted(() => {', 'onMounted(() => {')
   .replace("from 'vue'", `from '${import.meta.resolve('vue')}'`)
   .replace("from './utils'", `from '${utils}'`)
-  .replace("import StatisticsPanel from './StatisticsPanel.vue'", "")
+  .replace("from './comboAudio'", `from '${comboAudio}'`)
+  .replace(/^import .+ from '\.\/[^']+\.vue'\s*$/gm, '')
 const state = await import(moduleUrl(`const onMounted = () => {};\n${script}\nexport { source, driveUrl, sheets, selectedSheets, skipped, preview, loadDrive, previewImport, busy };`))
 const result = {
   sheets: [

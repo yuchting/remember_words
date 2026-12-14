@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" stroke-linejoin="round">
+  <g id="side">
+    <path fill="#b9845d" d="M32 0h96v7q-9 8-18 0t-18 0q-12 10-24 0-9-8-18 0T32 7Z"/>
+    <g id="boot" stroke="#a55a2a" stroke-width="1.6">
+      <path fill="#ffcc37" d="M5 5h14v12q10-1 10 10H5Z"/>
+      <path fill="#ff8852" d="M4 3h16v5H4ZM5 25h24v4H5Z"/>
+      <path fill="white" stroke="none" d="M8 10h3v10H8Z"/>
+    </g>
+    <use href="#boot" x="64"/>
+    <path id="drop" fill="#52bbed" stroke="#328ecb" d="M47 11q-14 18 0 18t0-18Z"/><use href="#drop" x="65"/>
+    <path stroke="white" stroke-linecap="round" stroke-width="2" d="M44 23v2m65-2v2"/>
+  </g>
+  <use href="#side" transform="rotate(90 80 80)"/><use href="#side" transform="rotate(180 80 80)"/><use href="#side" transform="rotate(270 80 80)"/>
+</svg>

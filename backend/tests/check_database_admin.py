@@ -186,6 +186,44 @@ class DatabaseAdminChecks(unittest.TestCase):
             self.assertEqual(current.execute('SELECT count(*) FROM auth_sessions').fetchone()[0], 0)
         self.assertEqual(len(list((self.path.parent / 'backups').glob('pre-restore-*.sqlite3'))), 1)
 
+    def test_restore_v5_migrates_to_v6_and_v6_rolls_back_rewards(self):
+        v5_path = Path(self.directory.name) / 'v5.sqlite3'
+        with closing(sqlite3.connect(v5_path)) as c:
+            c.executescript(db.SCHEMA_V5)
+            c.execute('INSERT INTO users VALUES(1,?,?,?,1)', ('parent', hasher.hash('password123'), 'parent'))
+            c.execute('INSERT INTO users VALUES(2,?,?,?,1)', ('alice', hasher.hash('password123'), 'child'))
+            c.execute("INSERT INTO decks VALUES(1,2,'v5-deck',10,NULL)")
+            c.execute("INSERT INTO words(id,deck_id,word,meaning) VALUES(1,1,'apple','苹果')")
+            c.execute("INSERT INTO study_sessions(id,user_id,deck_id,kind,status,round_number,scope_deck_ids) VALUES(1,2,1,'new','active',1,'[1]')")
+            c.execute('INSERT INTO study_items(id,session_id,word_id,round_number,position) VALUES(1,1,1,1,0)')
+            c.commit()
+        self.login('parent')
+        res = self.restore(v5_path.read_bytes())
+        self.assertEqual(res.status_code, 200, res.text)
+        with db.connect() as current:
+            self.assertEqual(current.execute('PRAGMA user_version').fetchone()[0], 6)
+            self.assertEqual(tuple(current.execute('SELECT enabled,generation FROM reward_config WHERE id=1').fetchone()), (0, 0))
+            self.assertEqual(current.execute('SELECT count(*) FROM reward_catalog').fetchone()[0], 10)
+            row = current.execute('SELECT reward_run_id,reward_generation FROM study_sessions WHERE id=1').fetchone()
+            self.assertEqual((row['reward_run_id'], row['reward_generation']), (None, None))
+        # Now mutate v6 rewards, export, mutate again, and restore to confirm rollback.
+        self.login('parent')
+        self.assertEqual(self.client.put('/api/admin/rewards/config', json={
+            'enabled': True, 'round1_points': 5, 'round2_points': 2, 'round3_points': 1,
+            'combo5_bonus': 2, 'combo10_bonus': 4, 'combo15_bonus': 6, 'daily_cap': 120,
+        }, headers=self.headers).status_code, 200)
+        with db.connect() as current:
+            current.execute("INSERT INTO reward_ledger(user_id,kind,delta,ref_id,note,created_at) VALUES(2,'round_reward',90,'r1:1','ok',1000)")
+        exported = self.export().content
+        with db.connect() as current:
+            current.execute("INSERT INTO reward_ledger(user_id,kind,delta,ref_id,note,created_at) VALUES(2,'round_reward',50,'r2:1','more',2000)")
+            current.execute("INSERT INTO reward_ownership(user_id,item_id,paid_price,acquired_at) VALUES(2,'title-explorer',60,2000)")
+        self.assertEqual(self.restore(exported).status_code, 200)
+        with db.connect() as current:
+            self.assertEqual(current.execute('SELECT coalesce(sum(delta),0) FROM reward_ledger WHERE user_id=2').fetchone()[0], 90)
+            self.assertEqual(current.execute('SELECT count(*) FROM reward_ownership WHERE user_id=2').fetchone()[0], 0)
+            self.assertEqual(current.execute('SELECT round1_points FROM reward_config WHERE id=1').fetchone()[0], 5)
+
 
 if __name__ == '__main__':
     unittest.main()

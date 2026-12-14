@@ -299,7 +299,8 @@ def replace(connection, uid, backup):
     for session in backup['study_sessions']:
         insert('study_sessions', session, {'user_id': uid,
                'deck_id': maps['decks'][session['deck_id']] if session['deck_id'] is not None else None,
-               'status': 'cancelled' if session['status'] == 'active' else session['status']})
+               'status': 'cancelled' if session['status'] == 'active' else session['status'],
+               'reward_run_id': None, 'reward_generation': None})
     for item in backup['study_items']:
         insert('study_items', item, {'session_id': maps['study_sessions'][item['session_id']], 'word_id': maps['words'][item['word_id']]})
     for attempt in backup['attempts']:

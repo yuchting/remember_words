@@ -158,7 +158,7 @@ footer { text-align: center; margin-top: 48px; }
 .answer-input { text-align: center; font-size: 1.45rem; letter-spacing: .03em; }
 .answer-input::placeholder { font-size: 1rem; }
 .study-panel .review-choice { justify-content: center; margin: 10px 0; }
-.study-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.study-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
 .study-actions button { padding-inline: 6px; }
 .answer-card { text-align: left; background: #f1f9ff; border-radius: 18px; padding: var(--pad); margin-top: 24px; }
 .answer-card:has(.correct) { background: #edffde; }
@@ -245,8 +245,7 @@ thead th { white-space: nowrap; }
   .tabs button { padding-inline: 2px; font-size: .925rem; }
   .keyboard-row { gap: 4px; }
   .keyboard { margin-inline: -12px; padding-inline: 4px; }
-  .study-actions { grid-template-columns: 1fr 1fr; gap: 14px 8px; }
-  .study-actions .primary { grid-column: 1 / -1; }
+  .study-actions { gap: 8px; }
 }
 @media (max-width: 420px) {
   .deck-card, .login-form { padding: 18px; }

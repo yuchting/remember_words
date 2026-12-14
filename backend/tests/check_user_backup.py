@@ -147,6 +147,38 @@ class UserBackupTests(unittest.TestCase):
         self.assertEqual(self.restore(value).status_code, 200)
         self.assertEqual(self.export(), value)
 
+    def test_rewards_isolated_and_restored_sessions_have_null_reward_fields(self):
+        with db.connect() as connection:
+            connection.execute('UPDATE reward_config SET enabled=1,generation=2 WHERE id=1')
+            connection.execute("UPDATE study_sessions SET reward_run_id='run-10',reward_generation=2 WHERE id=10")
+            connection.execute("UPDATE study_sessions SET reward_run_id='run-20',reward_generation=2 WHERE id=20")
+            connection.execute("INSERT INTO reward_ledger(user_id,kind,delta,ref_id,note,created_at) VALUES(10,'round_reward',50,'run-10:1','r1',100)")
+            connection.execute("INSERT INTO reward_ledger(user_id,kind,delta,ref_id,note,created_at) VALUES(20,'round_reward',80,'run-20:1','r1',100)")
+            connection.execute("INSERT INTO reward_ownership(user_id,item_id,paid_price,acquired_at) VALUES(20,'title-explorer',60,101)")
+            connection.execute("INSERT INTO reward_loadout(user_id,base_avatar,title_id,updated_at) VALUES(20,'girl','title-explorer',102)")
+            connection.execute('''INSERT INTO reward_settlements(
+                user_id,reward_run_id,round_number,correct_count,best_combo,unit_points,base_points,
+                combo_bonus,raw_points,daily_cap,earned_before,earned,capped,local_day,settled_at)
+                VALUES(20,'run-20',1,1,1,3,3,0,3,120,0,3,0,'2026-01-01',100)''')
+        exported = self.export()
+        dumped = json.dumps(exported)
+        for forbidden in ('reward_run_id', 'reward_generation', 'reward_ledger', 'reward_ownership', 'reward_loadout', 'run-10'):
+            self.assertNotIn(forbidden, dumped)
+        bad = copy.deepcopy(exported)
+        bad['study_sessions'][0]['reward_run_id'] = 'injected'
+        self.assertEqual(self.restore(bad).status_code, 422)
+        self.uid = 20
+        self.assertEqual(self.restore(exported).status_code, 200)
+        with db.connect() as connection:
+            # User 20 wallet, ownership, loadout, and settlements remain completely intact.
+            self.assertEqual(connection.execute('SELECT coalesce(sum(delta),0) FROM reward_ledger WHERE user_id=20').fetchone()[0], 80)
+            self.assertEqual([row[0] for row in connection.execute('SELECT item_id FROM reward_ownership WHERE user_id=20')], ['title-explorer'])
+            self.assertEqual(tuple(connection.execute('SELECT base_avatar,title_id FROM reward_loadout WHERE user_id=20').fetchone()), ('girl', 'title-explorer'))
+            self.assertEqual(connection.execute('SELECT count(*) FROM reward_settlements WHERE user_id=20').fetchone()[0], 1)
+            # Restored study sessions always have NULL reward_run_id and reward_generation.
+            for row in connection.execute('SELECT reward_run_id,reward_generation FROM study_sessions WHERE user_id=20'):
+                self.assertEqual((row['reward_run_id'], row['reward_generation']), (None, None))
+
 
 if __name__ == '__main__':
     unittest.main()

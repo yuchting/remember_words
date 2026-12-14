@@ -5,6 +5,7 @@ import ts from 'typescript'
 // 执行真实组件逻辑；时钟、语音、API 均使用替身，不访问正式库。
 const moduleUrl = code => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString('base64')}`
 const utils = moduleUrl(await readFile(new URL('./utils.ts', import.meta.url), 'utf8'))
+const comboAudio = moduleUrl(await readFile(new URL('./comboAudio.ts', import.meta.url), 'utf8'))
 const app = await readFile(new URL('./App.vue', import.meta.url), 'utf8')
 const script = app.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace('nextTick, onMounted,', 'nextTick,')
@@ -12,7 +13,8 @@ const script = app.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace('import.meta.env.BASE_URL', "'/'")
   .replace("from 'vue'", `from '${import.meta.resolve('vue')}'`)
   .replace("from './utils'", `from '${utils}'`)
-  .replace("import StatisticsPanel from './StatisticsPanel.vue'", "")
+  .replace("from './comboAudio'", `from '${comboAudio}'`)
+  .replace(/^import .+ from '\.\/[^']+\.vue'\s*$/gm, '')
 let now = 0
 let tick
 Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, configurable: true })
@@ -22,7 +24,7 @@ globalThis.window = { speechSynthesis: {} }
 const spoken = []
 globalThis.speechSynthesis = { cancel() {}, speak: value => { spoken.push(value.text); value.onend?.() } }
 globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
-const state = await import(moduleUrl(`const onMounted = () => {}; const onUnmounted = () => {};\n${script}\nexport { session, item, answer, answered, content, busy, cooldownSeconds, submit, reveal, continueStudy, studyEnter, editingExample, resetFluency, key, beforeInput, nativeInput, report, reportWords, answerInput, speak, clearAudio, resumeStudy, activeStudies, reviewDeckIds, reviewCounts, selectedReviewCount, refresh, start, deckProgress, leaveStudy, pendingReport, summary, error, effortHard, includeUnlearned, additionalDueCount };`))
+const state = await import(moduleUrl(`const onMounted = () => {}; const onUnmounted = () => {};\n${script}\nexport { session, item, answer, answered, content, busy, cooldownSeconds, submit, continueStudy, studyEnter, editingExample, resetFluency, key, beforeInput, nativeInput, report, reportWords, answerInput, speak, clearAudio, resumeStudy, activeStudies, reviewDeckIds, reviewCounts, selectedReviewCount, refresh, start, deckProgress, leaveStudy, pendingReport, summary, error, effortHard, includeUnlearned, additionalDueCount };`))
 globalThis.document = { body: {}, activeElement: null }
 state.session.value = 1
 state.item.value = { id: 2 }
@@ -30,16 +32,13 @@ state.answer.value = 'word'
 let nextCalls = 0
 fetch = async url => {
   if (url.endsWith('/answer')) return Response.json({ word: 'word', meaning: '单词', correct: true })
-  if (url.endsWith('/reveal')) return Response.json({ word: 'word', meaning: '单词' })
   assert.ok(url.endsWith('/next'))
   nextCalls++
   return Response.json({ complete: false, item: { id: 3 } })
 }
-await state.reveal()
-assert.deepEqual(spoken, ['word'])
 assert.equal(state.cooldownSeconds.value, 0)
 await state.submit()
-assert.deepEqual(spoken, ['word', 'word'])
+assert.deepEqual(spoken, ['word'])
 assert.equal(state.cooldownSeconds.value, 2)
 await state.continueStudy()
 assert.equal(nextCalls, 0)

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" shape-rendering="crispEdges">
+  <g id="side">
+    <path fill="#27865f" d="M32 0h96v8h-8v8h-8v8H96V12H64v12H48v-8h-8V8h-8Z"/>
+    <path fill="#90dd74" d="M32 0h96v4h-12v8h-8v8h-8V8H60v12h-8v-8h-8V4H32Z"/>
+    <path fill="#ffe67d" d="M52 4h4v4h-4zm52 0h4v4h-4z"/>
+    <g id="star">
+      <path stroke="#275749" stroke-width="3" fill="#ffca37" d="M13 3h6v5h4v4h6v6h-5v5h3v6h-7v-4h-8v4H5v-6h3v-5H3v-6h6V8h4Z"/>
+      <path fill="#fff6af" d="M14 5h4v5h-4zm-4 6h4v3h-4Z"/>
+      <path fill="#734822" d="M11 15h3v5h-3zm7 0h3v5h-3Z"/>
+    </g>
+    <use href="#star" x="64"/>
+  </g>
+  <use href="#side" transform="rotate(90 80 80)"/><use href="#side" transform="rotate(180 80 80)"/><use href="#side" transform="rotate(270 80 80)"/>
+</svg>

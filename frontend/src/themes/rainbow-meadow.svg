@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160">
+  <g id="side">
+    <path fill="#79cc84" d="M32 0h96v10q-12-8-24 2T80 9T56 9T32 9Z"/>
+    <g id="flower" fill="white" stroke="#e4ae32" stroke-width="1.3">
+      <path d="M10 10C6 0 26 0 22 10 33 6 33 26 22 22 26 33 6 33 10 22-1 26-1 6 10 10Z"/>
+      <circle cx="16" cy="16" r="6" fill="#ffd453"/>
+    </g>
+    <g fill="none" stroke-width="5">
+      <path stroke="#ff7988" d="M58 25a22 22 0 0 1 44 0"/><path stroke="#ffcc53" d="M63 25a17 17 0 0 1 34 0"/>
+      <path stroke="#70d3a1" d="M68 25a12 12 0 0 1 24 0"/><path stroke="#9993ec" d="M73 25a7 7 0 0 1 14 0"/>
+    </g>
+    <path id="cloud" fill="white" stroke="#77c1ea" d="M47 30a6 6 0 1 1 2-12 9 9 0 0 1 17 2 5 5 0 1 1 1 10Z"/><use href="#cloud" x="46"/>
+  </g>
+  <use href="#side" transform="rotate(90 80 80)"/><use href="#side" transform="rotate(180 80 80)"/><use href="#side" transform="rotate(270 80 80)"/>
+</svg>

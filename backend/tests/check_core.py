@@ -21,8 +21,27 @@ class CoreChecks(unittest.TestCase):
     def setUp(self):
         initialize()
         with connect() as db:
-            for table in ('attempts', 'study_items', 'study_sessions', 'words', 'decks', 'auth_sessions', 'users', 'dictionary_cache'):
+            for table in ('reward_loadout', 'reward_ownership', 'reward_ledger', 'reward_settlements',
+                          'attempts', 'study_items', 'study_sessions', 'words', 'decks', 'auth_sessions', 'users', 'dictionary_cache'):
                 db.execute(f'DELETE FROM {table}')
+            db.execute('DELETE FROM reward_config')
+            db.execute('INSERT INTO reward_config(id) VALUES(1)')
+            db.execute('DELETE FROM reward_catalog')
+            db.executemany(
+                'INSERT INTO reward_catalog(id,category,name,price,enabled,is_custom,sort_order,created_at) VALUES(?,?,?,?,1,0,?,0)',
+                [
+                    ('title-explorer', 'title', '单词探险家', 60, 10),
+                    ('title-spelling-master', 'title', '拼写大师', 150, 20),
+                    ('bow-tea-party', 'study_theme', '蝴蝶结茶会', 80, 10),
+                    ('rainbow-meadow', 'study_theme', '彩虹牧场', 100, 20),
+                    ('muddy-boots', 'study_theme', '泥巴雨靴', 100, 30),
+                    ('pixel-arena', 'study_theme', '像素训练场', 120, 40),
+                    ('island-ops', 'study_theme', '海岛行动', 120, 50),
+                    ('star-scouts', 'study_theme', '星际侦察队', 150, 60),
+                    ('rainy-postman', 'character_skin', '雨天邮差', 60, 10),
+                    ('star-navigator', 'character_skin', '星空领航员', 100, 20),
+                ],
+            )
             for name, role in [('parent', 'parent'), ('alice', 'child'), ('bob', 'child')]:
                 db.execute('INSERT INTO users(username,password_hash,role) VALUES(?,?,?)',
                            (name, hasher.hash('password123'), role))
@@ -79,7 +98,7 @@ class CoreChecks(unittest.TestCase):
                     self.assertTrue(result['spelling_correct'])
                     self.assertFalse(result['correct'])
 
-    def test_return_finishes_answered_round_and_keeps_records(self):
+    def test_round_action_removed_and_normal_answer_advances_round(self):
         deck = self.make_deck()
         sid = self.post(f'/api/decks/{deck}/study').json()['id']
         item = self.client.get(f'/api/study/{sid}/next').json()['item']
@@ -88,45 +107,55 @@ class CoreChecks(unittest.TestCase):
         with connect() as db:
             self.assertEqual(sorted(r[0] for r in db.execute('SELECT stage FROM words')), [-1, 0])
         self.assertEqual(self.client.get(f'/api/study/{sid}/rounds/1').status_code, 409)
-        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'interrupt', 'round_number': 1}).status_code, 422)
+        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'interrupt', 'round_number': 1}).status_code, 404)
+        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 1}).status_code, 404)
         with connect() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM attempts').fetchone()[0], 1)
-        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 1}).status_code, 200)
+        second = self.client.get(f'/api/study/{sid}/next').json()['item']
+        second_word = 'hello' if second['meaning'] == '你好' else 'world'
+        self.post(f'/api/study/{sid}/items/{second["id"]}/answer', {'skip': True})
+        self.assertEqual(self.client.get(f'/api/study/{sid}/rounds/1').status_code, 409)
+        self.post(f'/api/study/{sid}/items/{second["id"]}/answer', {'answer': second_word, 'practice': True})
         report = self.client.get(f'/api/study/{sid}/rounds/1').json()
-        self.assertEqual((report['correct'], report['wrong'], report['unanswered']), (1, 0, 1))
+        self.assertEqual((report['correct'], report['wrong'], report['unanswered']), (1, 1, 0))
         self.assertEqual([w['next_round_probability'] for w in report['words']], [0, 100])
-        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 1}).status_code, 409)
+        self.assertIsNone(report['reward'])
         next_item = self.client.get(f'/api/study/{sid}/next').json()['item']
         self.assertEqual((next_item['round_number'], next_item['total']), (2, 1))
         with connect() as db:
             self.assertEqual(sorted(r[0] for r in db.execute('SELECT stage FROM words')), [-1, 0])
         self.post(f'/api/study/{sid}/items/{next_item["id"]}/reveal')
-        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 2}).status_code, 200)
         unchanged = self.client.get(f'/api/study/{sid}/next').json()['item']
-        self.assertEqual(unchanged['round_number'], 2, '未答题返回不生成空轮次')
+        self.assertEqual(unchanged['round_number'], 2, '未答题不推进轮次')
         with connect() as db:
             self.assertEqual(db.execute('SELECT hint_used FROM study_items WHERE id=?', (next_item['id'],)).fetchone()[0], 1)
         self.login('bob')
         self.assertEqual(self.client.get(f'/api/study/{sid}/rounds/1').status_code, 404)
 
-    def test_return_during_practice_preserves_wrong_answer(self):
+    def test_practice_pending_keeps_round_open_until_completed(self):
         deck = self.make_deck()
         sid = self.post(f'/api/decks/{deck}/study').json()['id']
         item = self.client.get(f'/api/study/{sid}/next').json()['item']
         base = f'/api/study/{sid}/items/{item["id"]}'
-        self.post(base + '/reveal')
+        shown = self.post(base + '/reveal').json()
         self.post(base + '/answer', {'skip': True})
-        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 1}).status_code, 200)
+        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 1}).status_code, 404)
+        self.assertEqual(self.client.get(f'/api/study/{sid}/rounds/1').status_code, 409)
+        still = self.client.get(f'/api/study/{sid}/next').json()['item']
+        self.assertEqual(still['id'], item['id'])
+        self.assertTrue(still['practice_pending'])
+        self.post(base + '/answer', {'answer': shown['word'], 'practice': True})
+        second = self.client.get(f'/api/study/{sid}/next').json()['item']
+        second_word = 'hello' if second['meaning'] == '你好' else 'world'
+        self.post(f'/api/study/{sid}/items/{second["id"]}/answer', {'answer': second_word})
         report = self.client.get(f'/api/study/{sid}/rounds/1').json()
-        self.assertEqual((report['correct'], report['wrong'], report['unanswered']), (0, 1, 1))
+        self.assertEqual((report['correct'], report['wrong'], report['unanswered']), (1, 1, 0))
         next_item = self.client.get(f'/api/study/{sid}/next').json()['item']
-        self.assertEqual((next_item['round_number'], next_item['total']), (2, 2))
-        self.assertEqual(self.post(base + '/answer', {'answer': 'hello', 'practice': True}).status_code, 409)
-        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'finish', 'round_number': 1}).status_code, 409)
+        self.assertEqual((next_item['round_number'], next_item['total']), (2, 1))
         with connect() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM attempts WHERE correct=0').fetchone()[0], 1)
             self.assertEqual(db.execute('SELECT hint_used FROM study_items WHERE id=?', (item['id'],)).fetchone()[0], 1)
-            self.assertEqual(sorted(r[0] for r in db.execute('SELECT stage FROM words')), [-1, -1])
+            self.assertEqual(sorted(r[0] for r in db.execute('SELECT stage FROM words')), [-1, 0])
 
     def test_round_progress_survives_relogin(self):
         deck = self.make_deck()
@@ -263,9 +292,11 @@ class CoreChecks(unittest.TestCase):
             connection.execute("INSERT INTO users VALUES(1,'old','hash','parent',1)")
             database.migrate(connection)
             database.migrate(connection)
-            self.assertEqual(connection.execute('PRAGMA user_version').fetchone()[0], 5)
+            self.assertEqual(connection.execute('PRAGMA user_version').fetchone()[0], 6)
             self.assertEqual(connection.execute('SELECT username FROM users').fetchone()[0], 'old')
             self.assertIn('practice_pending', [r[1] for r in connection.execute('PRAGMA table_info(study_items)')])
+            self.assertIn('reward_run_id', [r[1] for r in connection.execute('PRAGMA table_info(study_sessions)')])
+            self.assertEqual(connection.execute('SELECT enabled,generation FROM reward_config WHERE id=1').fetchone(), (0, 0))
 
     def test_persistent_practice_and_last_report(self):
         deck = self.post('/api/decks/import', {'items': [{'word': 'hello', 'meaning': '你好'}]}).json()['id']
@@ -313,7 +344,7 @@ class CoreChecks(unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertTrue(response.json()['practice_pending'])
                 self.assertEqual(snapshot(), pending)
-        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'interrupt', 'round_number': 1}).status_code, 422)
+        self.assertEqual(self.post(f'/api/study/{sid}/round-action', {'action': 'interrupt', 'round_number': 1}).status_code, 404)
         self.assertEqual(snapshot(), pending)
         self.assertEqual(self.client.get(f'/api/study/{sid}/rounds/1').status_code, 409)
         self.assertEqual(self.post(base + '/reveal').status_code, 200)

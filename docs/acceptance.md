@@ -1,5 +1,14 @@
 # 首版验收记录
 
+## 钻石奖励、连击反馈与装扮屋（阶段 1–4 验收）
+
+- **已执行并通过**：
+  - 后端 104 项 unittest 全部通过（含新增 `backend.tests.check_rewards`，覆盖 SQLite `user_version` 5→6 迁移、v5 整库备份恢复自动迁移、个人备份隔离及恢复任务 `reward_run_id = NULL`、`POST /api/study/{sid}/round-action` 返回 404、`finish_round()` 单事务幂等结算、服务器本地时区日界上限、家长权限边界、409 改价拒绝、0 价领取与并发防重）。
+  - 前端 9 套单元与组件测试全部通过（含 `combo.test.mjs` 与 `rewards.test.mjs`），`npm --prefix frontend run build`（`vue-tsc --noEmit && vite build`）及 `bash -n sop.sh` 通过。
+  - 使用临时 `WORDS_DB` 与空闲端口启动真实后端及构建产物，完成无头 Chromium Playwright 端到端验证（0 个 `pageerror`）：覆盖 5／10／15 连击分档样式与 <=1.5 秒非阻塞全屏闪电、刷新恢复连击不重播动画、断连重置、轮次报告 `45 + 12 = 57` 钻结算明细、390 px 窄屏无横向溢出、`prefers-reduced-motion: reduce` 静态降级、家长开启与关闭前提示“进行中的学习任务将不再计奖”、创建 0 价自定义称号、免费切换基础 Avatar、不扣费实时预览、409 改价重新确认、已购下架商品仍可穿戴、403 未拥有穿戴拦截、钻石流水显示、答题主题高对比度保持及答题界面无商城入口。
+- **素材来源与许可**：全部免费基础 Avatar（`boy`、`girl`、`neutral`）、角色皮肤（`rainy-postman`、`star-navigator`）与 6 套答题面板主题（`bow-tea-party`、`rainbow-meadow`、`muddy-boots`、`pixel-arena`、`island-ops`、`star-scouts`）均为本项目原创内联本地 SVG／CSS 图形（海岛行动、星际侦察队仅使用地图、指南针、无线电波、雷达与星座图案，不含武器或击杀元素），不引用第三方版权素材或外部 URL，按本仓库同许可发布。
+- **尚未验证项**：真实手机／平板实机上的词典音频、设备 TTS 与云端 TTS 播放期间不被可选连击提示音打断的实际听感与触控体验；真实家庭多日试跑后的奖励数值调参（默认数值仅用于首版试跑，不代表学习成效已验证）。
+
 ## 响应式 UI
 
 `npm --prefix frontend test`、`npm --prefix frontend run build` 通过。构建后，在已提供 Playwright 和 Chromium 的环境执行 `node frontend/ui.test.cjs`，可设置 `UI_SHOTS` 指定截图目录。测试拦截 API，使用模拟数据，不连接正式库。
@@ -54,7 +63,7 @@ Chromium 在 320、375、768、812（横屏）、1024、1440 px 宽度通过页�
 
 ## 小屏布局检查
 
-- 本地 Vite + 无头 Chromium、模拟 API 数据，覆盖 720×480、1280×720、480×720、800×600 的登录、主页、云端朗读、导入、个人备份、家庭管理、答题、软键盘展开、揭示答案；无整页横向溢出，操作按钮未超出左右边界。
+- 本地 Vite + 无头 Chromium、模拟 API 数据，覆盖 720×480、1280×720、480×720、800×600 的登录、主页、云端朗读、导入、个人备份、家庭管理、答题、软键盘展开与提交后显示答案；无整页横向溢出，操作按钮未超出左右边界。720×480 下提交按钮需向下滚动。
 - 低高度横屏收紧页头、答题卡、题目和键盘间距；上述横屏答题输入及提交按钮首屏可见。内容较长及展开软键盘时仍允许纵向滚动，不强行缩小全部内容。
 - 页面软键盘默认收起，点击展开及按键输入通过浏览器检查；不影响设备系统输入法。可运行检查：启动 Vite 后，`PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node frontend/src/layout.test.mjs`，默认访问 `http://127.0.0.1:19387`，可用 `LAYOUT_URL` 覆盖。Playwright 为测试环境工具，未新增应用依赖。
 - 临时库 API 检查：英文逗号两侧空白不影响普通判分及巩固；漏逗号、中文逗号、额外内部空格和拼错仍判错。无头 Chromium（模拟 API）检查：软键盘可输入英文逗号，答案输入框拦截复制和剪切事件、不拦截粘贴，揭示的英文答案双击不选中，例句编辑仍可复制。

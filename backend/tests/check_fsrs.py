@@ -71,7 +71,7 @@ class FsrsChecks(unittest.TestCase):
             self.assertEqual(ids, {1} if multi else {1, 2})
 
     def test_migrate_all_old_versions_without_fake_parameters(self):
-        for schema in (db.BASE_SCHEMA, db.SCHEMA_V2, db.SCHEMA_V3, db.SCHEMA_V4):
+        for schema in (db.BASE_SCHEMA, db.SCHEMA_V2, db.SCHEMA_V3, db.SCHEMA_V4, db.SCHEMA_V5):
             c = sqlite3.connect(':memory:')
             self.addCleanup(c.close)
             c.executescript(schema)
@@ -82,7 +82,7 @@ class FsrsChecks(unittest.TestCase):
             c.execute('INSERT INTO study_items(id,session_id,word_id,round_number,position) VALUES(1,1,1,1,0)')
             c.execute("INSERT INTO attempts(item_id,answer,correct,created_at) VALUES(1,'wrong',0,10)")
             db.migrate(c)
-            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0], 5)
+            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0], 6)
             self.assertEqual(c.execute('SELECT stage,due_at,fsrs_card FROM words').fetchone(), (2, 123, None))
             self.assertEqual(c.execute('SELECT answer FROM attempts').fetchone()[0], 'wrong')
             self.assertEqual(c.execute('SELECT count(*) FROM study_items').fetchone()[0], 1)

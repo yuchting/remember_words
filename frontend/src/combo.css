@@ -1,0 +1,310 @@
+/* 答题区顶部与音效开关 */
+.study-header-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.combo-sound-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  font-size: .875rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: #f3f8fb;
+  border: 2px solid var(--line);
+  box-shadow: none;
+}
+
+.combo-sound-toggle:hover:enabled {
+  background: #e6f4fc;
+  color: var(--blue);
+}
+
+.combo-sound-toggle[aria-pressed="true"] {
+  color: #175c0c;
+  background: #e7f9da;
+  border-color: #96db62;
+}
+
+/* 进度条与预留连击文字槽 */
+.study-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.study-progress {
+  flex: 1 1 160px;
+  height: 14px;
+  transition: outline-color .2s ease;
+}
+
+.study-progress.combo-tier-0 {
+  accent-color: #66ce1c;
+  outline: 0;
+}
+
+.study-progress.combo-tier-1 {
+  accent-color: #e08e00;
+  outline: 0;
+}
+.study-progress.combo-tier-1::-webkit-progress-value {
+  background: #e89b0c;
+  box-shadow: inset 0 4px #ffd166;
+}
+.study-progress.combo-tier-1::-moz-progress-bar {
+  background: #e89b0c;
+}
+
+.study-progress.combo-tier-2 {
+  accent-color: #ea580c;
+  outline: 2px solid #c2410c;
+  outline-offset: 2px;
+}
+.study-progress.combo-tier-2::-webkit-progress-value {
+  background: #ea580c;
+  box-shadow: inset 0 4px #fdba74;
+}
+.study-progress.combo-tier-2::-moz-progress-bar {
+  background: #ea580c;
+}
+
+.study-progress.combo-tier-3 {
+  accent-color: #6d28d9;
+  outline: 2px solid #4c1d95;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(109, 40, 217, 0.14);
+}
+.study-progress.combo-tier-3::-webkit-progress-value {
+  background: #6d28d9;
+  box-shadow: inset 0 4px #c4b5fd;
+}
+.study-progress.combo-tier-3::-moz-progress-bar {
+  background: #6d28d9;
+}
+
+.combo-slot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 28px;
+  min-width: 148px;
+  white-space: nowrap;
+  font-size: .92rem;
+  line-height: 1.2;
+}
+
+.combo-count {
+  font-weight: 850;
+  letter-spacing: .01em;
+}
+
+.combo-encourage {
+  font-size: .82rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.combo-slot.combo-tier-0 .combo-count { color: #226612; }
+.combo-slot.combo-tier-1 .combo-count { color: #9a5200; }
+.combo-slot.combo-tier-2 .combo-count { color: #b53800; }
+.combo-slot.combo-tier-3 .combo-count { color: #5b21b6; }
+
+/* 全屏视口装饰闪电层（绝不拦截操作、不抢焦点、不闪白不震屏） */
+.combo-fx-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.combo-fx-overlay * {
+  pointer-events: none;
+}
+
+.combo-fx-tier-5 { --bolt: #f59e0b; --weight: 2px; --ink-bolt: #874007; }
+.combo-fx-tier-10 { --bolt: #ff6318; --weight: 4px; --ink-bolt: #9a3412; }
+.combo-fx-tier-15 { --bolt: #9046ff; --weight: 7px; --ink-bolt: #5623a9; }
+
+.combo-fx-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: white;
+  stroke-linejoin: bevel;
+  box-shadow: inset 0 0 8vmin -3vmin var(--bolt);
+  animation: combo-strike 1.5s linear both;
+}
+.combo-fx-stage path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: var(--weight);
+  filter: drop-shadow(0 0 2px var(--bolt)) drop-shadow(0 0 5px var(--bolt));
+}
+.combo-fx-stage .combo-fork {
+  stroke-width: calc(var(--weight) * .5);
+}
+@keyframes combo-strike {
+  0% { clip-path: inset(0 0 100%); opacity: 1; }
+  14% { clip-path: inset(0); opacity: 1; }
+  32% { opacity: .55; }
+  100% { clip-path: inset(0); opacity: 0; }
+}
+
+.combo-toast {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: white;
+  border: 3px solid var(--bolt);
+  color: var(--ink-bolt);
+  font-weight: 850;
+  font-size: 1.2rem;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px #243b5033;
+}
+
+.combo-toast-icon {
+  flex: none;
+  fill: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .combo-fx-stage {
+    display: none;
+  }
+  .study-progress {
+    transition: none;
+  }
+}
+
+/* 轮次报告：本轮奖励明细卡 */
+.reward-breakdown {
+  padding: 18px clamp(14px, 2.5vw, 22px);
+  border-radius: 18px;
+  border: 2px solid #b8e3ff;
+  background: #f1faff;
+  display: grid;
+  gap: 12px;
+}
+
+.reward-breakdown-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.reward-breakdown-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.reward-formula {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.reward-part {
+  flex: 1 1 130px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: white;
+  border: 1.5px solid #d2e7f5;
+  text-align: center;
+}
+
+.reward-part-label {
+  display: block;
+  font-size: .84rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.reward-part-value {
+  display: block;
+  margin-top: 2px;
+  font-size: 1.25rem;
+  font-weight: 850;
+  color: var(--blue);
+}
+
+.reward-part-total {
+  background: #edffdf;
+  border-color: #96db62;
+}
+
+.reward-part-total .reward-part-value {
+  color: var(--green);
+}
+
+.reward-operator {
+  flex: none;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.reward-cap-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff7e6;
+  border: 1.5px solid #f5c97a;
+  color: #7a4500;
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+@media (max-width: 520px) {
+  .study-progress-row {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .study-progress {
+    flex: 1 1 100%;
+  }
+  .combo-slot {
+    min-width: 0;
+    width: 100%;
+    justify-content: flex-end;
+    min-height: 24px;
+  }
+  .reward-operator {
+    display: none;
+  }
+  .reward-part {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+  }
+  .reward-part-value {
+    margin-top: 0;
+  }
+}

@@ -3,6 +3,7 @@ import re
 import unicodedata
 
 from .fsrs_schedule import review
+from .rewards import COMBO_MILESTONES, round_combo_stats, settle_round
 
 INTERVALS = (600, 86400, 3 * 86400, 7 * 86400, 14 * 86400, 30 * 86400)
 
@@ -76,6 +77,8 @@ def submit(db, session, item, answer, skip, now, practice=False, effort='normal'
                    (item['id'], answer, int(correct), now, effort, int(retry), int(delayed)))
         record_memory(db, item['word_id'], correct, now, effort)
         db.execute('UPDATE study_items SET practice_pending=? WHERE id=?', (int(not correct), item['id']))
+    combo, _, _ = round_combo_stats(db, session['id'], item['round_number'])
+    combo_milestone = combo if (previous is None and correct and combo in COMBO_MILESTONES) else None
     if (session['status'] == 'active' and item['round_number'] == session['round_number']
             and current_item(db, session['id']) is None):
         finish_round(db, session, now)
@@ -85,10 +88,12 @@ def submit(db, session, item, answer, skip, now, practice=False, effort='normal'
                             'complete': current_item(db, session['id']) is None,
                             'round_finished': current_item(db, session['id']) is None or db.execute(
                                 'SELECT round_number FROM study_sessions WHERE id=?', (session['id'],)).fetchone()[0] != item['round_number'],
-                            'round_number': item['round_number']}
+                            'round_number': item['round_number'],
+                            'combo': combo, 'combo_milestone': combo_milestone}
 
 
 def finish_round(db, session, now):
+    settle_round(db, session, now)
     rows = db.execute('''SELECT i.*,a.correct,a.needs_retry FROM study_items i
         LEFT JOIN attempts a ON a.item_id=i.id WHERE i.session_id=? AND i.round_number=?
         ORDER BY i.position''', (session['id'], session['round_number'])).fetchall()

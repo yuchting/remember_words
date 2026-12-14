@@ -4,6 +4,7 @@ import ts from 'typescript'
 
 const moduleUrl = code => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString('base64')}`
 const utils = moduleUrl(await readFile(new URL('./utils.ts', import.meta.url), 'utf8'))
+const comboAudio = moduleUrl(await readFile(new URL('./comboAudio.ts', import.meta.url), 'utf8'))
 const app = await readFile(new URL('./App.vue', import.meta.url), 'utf8')
 for (const url of ['https://portal.azure.com/#view/Microsoft_Azure_Billing/ModernBillingMenuBlade/~/Overview', 'https://console.cloud.google.com/billing']) {
   assert.ok(app.includes(`href="${url}" target="_blank" rel="noopener noreferrer">查看额度／账单（新窗口）</a>`), '官方账单入口使用固定链接，安全打开新窗口')
@@ -16,8 +17,8 @@ assert.equal((app.match(/class="speech-key-status" role="status"/g) ?? []).lengt
 const script = app.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   .replace('nextTick, onMounted,', 'nextTick,').replace(', onUnmounted }', ' }')
   .replace('import.meta.env.BASE_URL', "'/words/'")
-  .replace("from 'vue'", `from '${import.meta.resolve('vue')}'`).replace("from './utils'", `from '${utils}'`)
-  .replace("import StatisticsPanel from './StatisticsPanel.vue'", "")
+  .replace("from 'vue'", `from '${import.meta.resolve('vue')}'`).replace("from './utils'", `from '${utils}'`).replace("from './comboAudio'", `from '${comboAudio}'`)
+  .replace(/^import .+ from '\.\/[^']+\.vue'\s*$/gm, '')
 const spoken = [], players = [], revoked = [], requests = []
 globalThis.window = { speechSynthesis: {} }
 globalThis.speechSynthesis = { cancel() {}, speak: value => { spoken.push(value.text); value.onend?.() } }
